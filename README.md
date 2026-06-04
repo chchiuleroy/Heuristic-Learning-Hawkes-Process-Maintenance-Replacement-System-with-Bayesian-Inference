@@ -430,7 +430,7 @@ univariate.
 **Future extensions.**  
 - **Non-homogeneous background**: model $\mu_0(t)$ with a parametric trend to
   capture progressive system wear across cycles.  
-- **Type-specific decay rates**: relax the shared-$\beta$ assumption, assigning
+- **Type-specific decay rates**: relax the shared $\beta$ assumption, assigning
   a separate decay rate per directed sensor pair, allowing different excitation
   timescales for different causal pathways.  
 - **Multivariate replacement policy**: extend the Thompson Sampling bandit to a
