@@ -1,0 +1,480 @@
+"""
+K=3 Multivariate Hawkes Process — MetroPT-3 Air Compressor
+===========================================================
+Event types (three APU sensor streams):
+  Type 0  LPS 0->1          (10-min per-signal debounce)  low-pressure alarm
+  Type 1  Towers 1->0       ( 1-hr  per-signal debounce)  tower filtration drop
+  Type 2  DV_electric 0->1  ( 1-hr  per-signal debounce)  discharge valve activation
+
+A 10-minute cross-signal debounce is applied globally to remove contemporaneous
+co-failures (multiple sensors responding within seconds to the same physical fault).
+
+Time unit: HOURS throughout (priors, intensities, beta).
+
+Model
+-----
+  lambda_k*(t) = mu_k + sum_{j=0}^{K-1} alpha_{kj}
+                         * sum_{t_i^(j) < t} exp(-beta*(t - t_i^(j)))
+
+  alpha_{kj} = eta_{kj} * beta,  eta_{kj} in (0,1)
+
+  Shared decay rate beta (one scale for all pairs).
+  Stationarity: spectral_radius(eta_matrix) < 1.
+
+Priors
+------
+  mu_k   ~ Uniform(0.0001, 1.0)   [events/hour]
+  eta_kj ~ Uniform(0, 1)
+  beta   ~ Uniform(0.1, 100)      [1/hour]
+
+DA-Gibbs steps (per iteration)
+-------------------------------
+  1. z_i^(k): Categorical over background + all past events of all types
+  2. mu_k:    TruncGamma(1+n_bg_k, 1/T_total)  on prior bounds
+  3. eta_kj:  TruncGamma(1+n_kj,   1/(beta*Lambda_j))  on (0,1)
+              + spectral-radius rejection for stationarity
+  4. beta:    MH log-normal proposal
+
+Key result
+----------
+  beta = 0.88 /hr (half-life ~47 min).
+  Significant: DV <- LPS (eta=0.16) and DV <- Towers (eta=0.17).
+  Interpretation: pressure alarms and filter-tower drops trigger discharge
+  valve activation within ~47 minutes as part of the compressor control loop.
+"""
+
+import os, sys
+import numpy as np
+import pandas as pd
+import matplotlib
+matplotlib.use('Agg')
+import matplotlib.pyplot as plt
+import matplotlib.patches as mpatches
+from scipy.stats import gamma as gamma_dist
+
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+import hawkes_maintenance_bayes as hmb
+
+# ------------------------------------------------------------------
+# Config
+# ------------------------------------------------------------------
+# Time unit: HOURS (events/hour, beta in 1/hour)
+#   LPS 10-min debounce → min gap = 0.167 hr; Towers/DV 1-hr debounce → 1 hr
+#   beta ~ U(0.1, 100)/hr  →  half-lives from 0.007 hr (25 s) to 6.9 hr
+_PRIOR = {'mu': (0.0001, 1.0), 'beta': (0.1, 100.0)}
+_TIME_UNIT = 'hours'          # label for plots / summaries
+
+_SIGNALS = [
+    dict(col='LPS',        from_v=0, to_v=1, deb_hr=10/60,
+         label='LPS (low-pressure alarm)'),
+    dict(col='Towers',     from_v=1, to_v=0, deb_hr=1.0,
+         label='Towers (filter tower drop)'),
+    dict(col='DV_eletric', from_v=0, to_v=1, deb_hr=1.0,
+         label='DV-electric (valve activation)'),
+]
+K = len(_SIGNALS)
+TYPE_NAMES = ['LPS', 'Towers', 'DV']
+
+_CYCLE_STARTS = [pd.Timestamp('2020-02-01'), pd.Timestamp('2020-04-30'),
+                 pd.Timestamp('2020-06-08'), pd.Timestamp('2020-07-16')]
+_CYCLE_ENDS   = [pd.Timestamp('2020-04-30'), pd.Timestamp('2020-06-08'),
+                 pd.Timestamp('2020-07-16'), pd.Timestamp('2020-09-01')]
+
+CSV_PATH = 'C:/Users/roy/roy_km/_raw/MetroPT3(AirCompressor).csv'
+
+
+def out(fname):
+    return os.path.join(_HERE, fname)
+
+
+# ------------------------------------------------------------------
+# 1.  Data loading
+# ------------------------------------------------------------------
+
+def _debounce(t_raw, deb_days):
+    if len(t_raw) <= 1 or deb_days <= 0:
+        return t_raw
+    keep = np.concatenate(([True], np.diff(t_raw) >= deb_days))
+    return t_raw[keep]
+
+
+def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=2.0, verbose=True):
+    """
+    Returns: list of n_cycles dicts, each with
+        {'id': int, 'T': float (hours), 'events': [np.array, ...] (K arrays)}
+
+    cross_deb_hr: after any event of any type, no event of any type
+        for this many hours.  Removes contemporaneous co-failures
+        (multiple sensors responding to the same physical event within
+        minutes) while keeping events genuinely separated in time.
+    """
+    if verbose:
+        print(f"  Reading {os.path.basename(csv_path)} ...")
+    df = pd.read_csv(csv_path, parse_dates=['timestamp'])
+    df = df.sort_values('timestamp').reset_index(drop=True)
+
+    # Extract per-signal raw transition times
+    evt_abs = []
+    for sig in _SIGNALS:
+        s  = df[sig['col']].fillna(0).astype(int)
+        tr = (s.shift(1) == sig['from_v']) & (s == sig['to_v'])
+        evt_abs.append(df.loc[tr, 'timestamp'].reset_index(drop=True))
+
+    cycles = []
+    for c_idx, (cs, ce) in enumerate(zip(_CYCLE_STARTS, _CYCLE_ENDS)):
+        T = (ce - cs).total_seconds() / 3600          # hours
+
+        # Per-signal debounce first
+        evts_raw = []
+        for sig, ea in zip(_SIGNALS, evt_abs):
+            mask  = (ea >= cs) & (ea < ce)
+            t_raw = np.array([(t - cs).total_seconds() / 3600
+                               for t in ea[mask]])
+            evts_raw.append(_debounce(t_raw, sig['deb_hr']))
+
+        # Cross-signal debounce: merge → sort → drop events too close to any
+        # previous kept event (regardless of type)
+        merged = sorted((t, k)
+                        for k, arr in enumerate(evts_raw)
+                        for t in arr)
+        last_kept = -np.inf
+        kept = []
+        for t, k in merged:
+            if t - last_kept >= cross_deb_hr:
+                kept.append((t, k))
+                last_kept = t
+
+        evts_k = [np.array([t for t, k_ in kept if k_ == k])
+                  for k in range(K)]
+        cycles.append({'id': c_idx + 1, 'T': T, 'events': evts_k})
+
+    if verbose:
+        print(f"  {K} event types, {len(cycles)} cycles  "
+              f"[time unit = hours, cross_deb={cross_deb_hr:.1f}hr]")
+        for k, sig in enumerate(_SIGNALS):
+            counts = [len(c['events'][k]) for c in cycles]
+            print(f"    Type {k} ({sig['label']:<36s}): "
+                  f"{counts}  total={sum(counts)}")
+    return cycles
+
+
+# ------------------------------------------------------------------
+# 2.  Compensator (no intra-cycle repairs)
+# ------------------------------------------------------------------
+
+def compensator_j(events_j, T, beta):
+    """Integral of exp(-beta*(t-s)) ds from s to T, summed over events_j."""
+    if len(events_j) == 0:
+        return 0.0
+    return float(np.sum((1.0 - np.exp(-beta * (T - events_j))) / beta))
+
+
+# ------------------------------------------------------------------
+# 3.  Log-conditional for beta (multivariate)
+# ------------------------------------------------------------------
+
+def log_beta_cond_multi(beta_val, eta_mat, n_off_total, dt_off_total,
+                         cycles, beta_range):
+    if not (beta_range[0] < beta_val < beta_range[1]):
+        return -np.inf
+    # Compensator: Lambda_j = sum over cycles of compensator for type-j events
+    Lambda_j = np.array([
+        sum(compensator_j(c['events'][j], c['T'], beta_val)
+            for c in cycles)
+        for j in range(K)
+    ])
+    # Column sum of eta: how much each source type j contributes to all sinks
+    eta_col = eta_mat.sum(axis=0)   # shape (K,)
+    comp_total = float(eta_col @ Lambda_j)  # scalar
+    return (n_off_total * np.log(beta_val)
+            - beta_val * dt_off_total
+            - beta_val * comp_total)
+
+
+# ------------------------------------------------------------------
+# 4.  K-variate DA-Gibbs sampler
+# ------------------------------------------------------------------
+
+def gibbs_multivariate(cycles, n_iter=6000, burnin=1500, mh_step=0.55,
+                        verbose=True):
+    """
+    Full Bayesian DA-Gibbs for K-variate Hawkes (shared beta, no repairs).
+    Returns post-burnin samples.
+    """
+    total_T = sum(c['T'] for c in cycles)
+
+    # Initialise
+    mu      = np.array([sum(len(c['events'][k]) for c in cycles)
+                        for k in range(K)],
+                       dtype=float) / total_T * 0.5
+    eta_mat = np.full((K, K), 0.1)   # branching-ratio matrix
+    beta    = 2.0                     # 2 /hr → half-life ~21 min (hourly time unit)
+
+    samples     = []
+    mh_accepted = 0
+
+    for it in range(n_iter):
+        if verbose and it % 1000 == 0:
+            eta_diag = np.diag(eta_mat)
+            total_ev = sum(sum(len(c['events'][k]) for k in range(K)) for c in cycles)
+            off_frac = n_off.sum() / max(total_ev, 1) if it > 0 else 0.0
+            print(f"  iter {it:5d}/{n_iter} | "
+                  f"mu={mu.mean():.3f}  beta={beta:.3f}  "
+                  f"eta_diag={np.round(eta_diag, 3)}  off_frac={off_frac:.2f}")
+
+        # Accumulators
+        n_bg    = np.zeros(K)
+        n_off   = np.zeros((K, K))   # n_off[k,j] = type-k events with type-j parent
+        dt_off  = 0.0                # sum of all offspring inter-event times
+        Lambda  = np.zeros(K)        # Lambda_j: compensator per source type j
+
+        for c in cycles:
+            T      = c['T']
+            evts   = c['events']     # list of K arrays
+
+            # Compensator contribution from this cycle
+            for j in range(K):
+                Lambda[j] += compensator_j(evts[j], T, beta)
+
+            # Step 1: Branching assignment for each type k
+            for k in range(K):
+                for t_ik in evts[k]:
+                    # Build weight vector
+                    w    = [mu[k]]
+                    info = [(None, None)]   # (parent_type, parent_dt)
+                    for j in range(K):
+                        past = evts[j][evts[j] < t_ik]
+                        if len(past) == 0:
+                            continue
+                        dts = t_ik - past
+                        ws  = eta_mat[k, j] * beta * np.exp(-beta * dts)
+                        for dt_val, w_val in zip(dts, ws):
+                            w.append(max(w_val, 1e-15))
+                            info.append((j, dt_val))
+
+                    w = np.array(w, dtype=float)
+                    w /= w.sum()
+                    chosen = np.random.choice(len(w), p=w)
+                    par_j, par_dt = info[chosen]
+
+                    if par_j is None:
+                        n_bg[k] += 1
+                    else:
+                        n_off[k, par_j] += 1
+                        dt_off += par_dt
+
+        n_off_total = n_off.sum()
+
+        # Step 2: Sample mu_k
+        for k in range(K):
+            mu[k] = hmb.sample_trunc_gamma(
+                shape=1.0 + n_bg[k],
+                scale=1.0 / (total_T + 1e-12),
+                lo=_PRIOR['mu'][0], hi=_PRIOR['mu'][1])
+
+        # Step 3: Sample eta_kj independently, then check stationarity
+        new_eta = np.zeros((K, K))
+        for k in range(K):
+            for j in range(K):
+                scale  = 1.0 / (beta * Lambda[j] + 1e-12)
+                new_eta[k, j] = hmb.sample_trunc_gamma(
+                    shape=1.0 + n_off[k, j],
+                    scale=scale,
+                    lo=1e-6, hi=1.0 - 1e-6)
+
+        # Stationarity check: spectral radius < 1
+        spec_rad = max(abs(np.linalg.eigvals(new_eta)))
+        if spec_rad < 1.0:
+            eta_mat = new_eta
+        # else: keep previous eta_mat (reject entire matrix update)
+
+        # Step 4: MH for beta (log-normal proposal)
+        beta_prop = beta * np.exp(mh_step * np.random.randn())
+        log_r = (log_beta_cond_multi(beta_prop, eta_mat, n_off_total,
+                                      dt_off, cycles, _PRIOR['beta'])
+                 - log_beta_cond_multi(beta,      eta_mat, n_off_total,
+                                        dt_off, cycles, _PRIOR['beta']))
+        if np.log(np.random.rand()) < log_r:
+            beta = beta_prop
+            mh_accepted += 1
+
+        samples.append({
+            'mu':      mu.copy(),
+            'eta':     eta_mat.copy(),
+            'beta':    beta,
+        })
+
+    mh_rate = mh_accepted / n_iter
+    if verbose:
+        status = 'OK' if 0.15 < mh_rate < 0.60 else 'adjust mh_step'
+        print(f"  MH accept rate (beta) = {mh_rate:.2%}  [{status}]")
+
+    return samples[burnin:]
+
+
+# ------------------------------------------------------------------
+# 5.  Posterior summary
+# ------------------------------------------------------------------
+
+def posterior_summary_multi(samples):
+    mu_arr  = np.array([s['mu']  for s in samples])   # (S, K)
+    eta_arr = np.array([s['eta'] for s in samples])   # (S, K, K)
+    beta_arr = np.array([s['beta'] for s in samples])
+
+    print(f"\n{'-'*64}")
+    print(f"Posterior Summary  (K=3 Multivariate Hawkes)")
+    print(f"{'-'*64}")
+
+    print(f"\n--- Background rates mu_k ---")
+    print(f"{'Type':20s}  {'Mean':>8s}  {'Std':>7s}  {'2.5%':>8s}  {'97.5%':>8s}")
+    for k, name in enumerate(TYPE_NAMES):
+        v = mu_arr[:, k]
+        print(f"{'mu_'+name:20s}  {v.mean():8.4f}  {v.std():7.4f}  "
+              f"{np.percentile(v,2.5):8.4f}  {np.percentile(v,97.5):8.4f}")
+
+    print(f"\n--- Decay rate beta [1/hr] ---")
+    print(f"{'beta':20s}  {beta_arr.mean():8.4f}  {beta_arr.std():7.4f}  "
+          f"{np.percentile(beta_arr,2.5):8.4f}  {np.percentile(beta_arr,97.5):8.4f}")
+    hl_hr = np.log(2) / beta_arr.mean()
+    print(f"  half-life = ln2/beta = {hl_hr:.2f} hr = {hl_hr*60:.0f} min")
+
+    print(f"\n--- Branching-ratio matrix eta_kj  (row=sink k, col=source j) ---")
+    print(f"           {'  '.join(f'{n:>8s}' for n in TYPE_NAMES)}")
+    for k, sink in enumerate(TYPE_NAMES):
+        row = eta_arr[:, k, :].mean(axis=0)
+        ci_lo = np.percentile(eta_arr[:, k, :], 2.5, axis=0)
+        ci_hi = np.percentile(eta_arr[:, k, :], 97.5, axis=0)
+        vals = '  '.join(f"{m:6.3f}({l:.2f},{h:.2f})"
+                         for m, l, h in zip(row, ci_lo, ci_hi))
+        print(f"  {sink:>6s} <-  {vals}")
+
+
+# ------------------------------------------------------------------
+# 6.  Plots
+# ------------------------------------------------------------------
+
+def plot_excitation_matrix(samples, fname='multivariate_eta_heatmap.png'):
+    """Heatmap of posterior mean eta_kj with 95% CI annotations."""
+    eta_arr  = np.array([s['eta'] for s in samples])   # (S, K, K)
+    eta_mean = eta_arr.mean(axis=0)
+    eta_lo   = np.percentile(eta_arr, 2.5,  axis=0)
+    eta_hi   = np.percentile(eta_arr, 97.5, axis=0)
+
+    fig, ax = plt.subplots(figsize=(7, 6))
+    im = ax.imshow(eta_mean, cmap='YlOrRd', vmin=0, vmax=min(eta_mean.max()*1.2, 1))
+
+    for k in range(K):
+        for j in range(K):
+            ax.text(j, k,
+                    f"{eta_mean[k,j]:.3f}\n[{eta_lo[k,j]:.2f},{eta_hi[k,j]:.2f}]",
+                    ha='center', va='center', fontsize=8, color='black')
+
+    ax.set_xticks(range(K))
+    ax.set_yticks(range(K))
+    ax.set_xticklabels([f'Source\n{n}' for n in TYPE_NAMES], fontsize=10)
+    ax.set_yticklabels([f'Sink {n}' for n in TYPE_NAMES], fontsize=10)
+    ax.set_title(r'Posterior mean $\eta_{kj}$  (branching-ratio matrix)'
+                 '\nrow = event type triggered,  col = triggering type',
+                 fontsize=11)
+    plt.colorbar(im, ax=ax, label=r'$\eta_{kj} = \alpha_{kj}/\beta$')
+    plt.tight_layout()
+    plt.savefig(fname, dpi=120, bbox_inches='tight')
+    print(f"  Saved: {os.path.basename(fname)}")
+    plt.close()
+
+
+def plot_multi_traces(samples, fname='multivariate_traces.png'):
+    """Trace + histogram for mu_k (k=0..K-1) and beta."""
+    mu_arr   = np.array([s['mu']   for s in samples])
+    beta_arr = np.array([s['beta'] for s in samples])
+
+    n_rows = K + 1
+    fig, axes = plt.subplots(n_rows, 2, figsize=(14, 3 * n_rows))
+
+    for k, name in enumerate(TYPE_NAMES):
+        v = mu_arr[:, k]
+        axes[k, 0].plot(v, lw=0.4, color='steelblue')
+        axes[k, 0].set_title(f'Trace: mu_{name}', fontsize=10)
+        axes[k, 1].hist(v, bins=50, density=True, color='steelblue', alpha=0.75)
+        axes[k, 1].axvline(v.mean(), color='red', ls='--', lw=1.5,
+                            label=f'mean={v.mean():.3f}')
+        axes[k, 1].set_title(f'Posterior: mu_{name}', fontsize=10)
+        axes[k, 1].legend(fontsize=8)
+
+    axes[K, 0].plot(beta_arr, lw=0.4, color='darkorange')
+    axes[K, 0].set_title('Trace: beta', fontsize=10)
+    axes[K, 1].hist(beta_arr, bins=50, density=True, color='darkorange', alpha=0.75)
+    axes[K, 1].axvline(beta_arr.mean(), color='red', ls='--', lw=1.5,
+                        label=f'mean={beta_arr.mean():.3f}')
+    axes[K, 1].set_title('Posterior: beta', fontsize=10)
+    axes[K, 1].legend(fontsize=8)
+
+    plt.tight_layout()
+    plt.savefig(fname, dpi=120, bbox_inches='tight')
+    print(f"  Saved: {os.path.basename(fname)}")
+    plt.close()
+
+
+def plot_event_counts(cycles, fname='multivariate_event_counts.png'):
+    """Grouped bar chart: event counts per cycle per type."""
+    n_cycles = len(cycles)
+    x  = np.arange(n_cycles)
+    w  = 0.25
+    colors = ['steelblue', 'darkorange', 'green']
+
+    fig, ax = plt.subplots(figsize=(9, 4))
+    for k, (name, col) in enumerate(zip(TYPE_NAMES, colors)):
+        counts = [len(c['events'][k]) for c in cycles]
+        ax.bar(x + (k - 1) * w, counts, w, label=name, color=col, alpha=0.8)
+
+    ax.set_xticks(x)
+    ax.set_xticklabels([f"Cycle {c['id']}\n(T={c['T']/24:.0f}d)"
+                         for c in cycles])
+    ax.set_ylabel('Event count')
+    ax.set_title('MetroPT-3: Events per cycle per type (after debouncing)')
+    ax.legend()
+    plt.tight_layout()
+    plt.savefig(fname, dpi=120, bbox_inches='tight')
+    print(f"  Saved: {os.path.basename(fname)}")
+    plt.close()
+
+
+# ------------------------------------------------------------------
+# 7.  Main
+# ------------------------------------------------------------------
+
+if __name__ == '__main__':
+    print("=" * 64)
+    print("K=3 Multivariate Hawkes — MetroPT-3 Air Compressor APU")
+    print("=" * 64)
+
+    # [A] Load
+    print("\n[A] Loading 3-variate event data...")
+    cycles = load_multivariate_cycles(CSV_PATH, cross_deb_hr=10/60, verbose=True)
+
+    plot_event_counts(cycles, out('multivariate_event_counts.png'))
+
+    # [B] DA-Gibbs
+    print("\n[B] K=3 DA-Gibbs inference (6000 iter, burnin 1500)...")
+    np.random.seed(2024)
+    samples = gibbs_multivariate(cycles, n_iter=10000, burnin=2000,
+                                  mh_step=0.40, verbose=True)
+
+    # [C] Posterior summary
+    posterior_summary_multi(samples)
+
+    # [D] Plots
+    print("\n[D] Generating plots...")
+    plot_excitation_matrix(samples, out('multivariate_eta_heatmap.png'))
+    plot_multi_traces(samples,      out('multivariate_traces.png'))
+
+    # [E] Summary
+    print("\n[OK] Done! Multivariate Hawkes files:")
+    outputs = [
+        'multivariate_event_counts.png',
+        'multivariate_eta_heatmap.png',
+        'multivariate_traces.png',
+    ]
+    for f in outputs:
+        print(f"  {f}")
