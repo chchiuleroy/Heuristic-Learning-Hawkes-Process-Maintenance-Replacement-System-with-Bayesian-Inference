@@ -80,7 +80,7 @@ $$\lambda^{\ast}(t) = \mu_0 + \alpha \sum_{t_j < t} e^{-\beta(t - t_j)} \prod_{r
 | $\beta$ | Uniform(0.5, 500) | Excitation decay rate |
 | $\rho_r$ | Uniform(0, 1) | Repair quality ($\rho=0$: perfect, $\rho=1$: minimal) |
 
-The $(\eta, \beta)$ reparameterization (instead of $(\alpha, \beta)$) is essential:
+The reparameterization from $(\alpha, \beta)$ to $(\eta, \beta)$ is essential:
 $\eta = \alpha/\beta$ is identifiable from data; $\alpha$ and $\beta$ individually
 lie on a likelihood ridge. Using $\eta$ as the primary parameter eliminates the
 ridge and yields correct Bayesian coverage.
@@ -430,9 +430,9 @@ univariate.
 **Future extensions.**  
 - **Non-homogeneous background**: model $\mu_0(t)$ with a parametric trend to
   capture progressive system wear across cycles.  
-- **Type-specific decay rates**: relax the shared-$\beta$ assumption to
-  $\beta_{kj}$ per directed pair, allowing different excitation timescales for
-  different causal pathways.  
+- **Type-specific decay rates**: relax the shared-$\beta$ assumption, assigning
+  a separate decay rate per directed sensor pair, allowing different excitation
+  timescales for different causal pathways.  
 - **Multivariate replacement policy**: extend the Thompson Sampling bandit to a
   vector threshold $(c^{\ast}_1, \ldots, c^{\ast}_K)$, triggering component-specific or
   system-wide replacement based on which sensor intensity crosses its threshold.  
