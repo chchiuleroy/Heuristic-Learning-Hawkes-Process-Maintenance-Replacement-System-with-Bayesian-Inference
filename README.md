@@ -177,18 +177,18 @@ than a black-box sampler on the full joint likelihood.
 
 Each Gibbs iteration:
 
-1. **Branching assignment** $z_i \sim \text{Categorical}(\mu_0,\, \alpha e^{-\beta \Delta_{ij}} \cdot \rho)$  
+1. **Branching assignment** $z_i \sim \text{Categorical}(\mu_0, \alpha e^{-\beta \Delta_{ij}} \cdot \rho)$  
    — assigns each event to background or a specific parent.
 
-2. **Background rate** $\mu_0 \mid z \sim \text{TruncGamma}(1 + n_{\text{bg}},\, 1/T)$  
+2. **Background rate** $\mu_0 \mid z \sim \text{TruncGamma}(1 + n_{\text{bg}}, 1/T)$  
    — exact conjugate conditional.
 
-3. **Branching ratio** $\eta \mid z, \beta \sim \text{TruncGamma}(1 + n_{\text{off}},\, 1/(\beta \Lambda))$ on $(0, 1)$  
+3. **Branching ratio** $\eta \mid z, \beta \sim \text{TruncGamma}(1 + n_{\text{off}}, 1/(\beta \Lambda))$ on $(0, 1)$  
    — exact conjugate; $\alpha = \eta\beta$ is derived.
 
 4. **Decay rate** $\beta \mid z, \eta$ — Metropolis-Hastings with log-normal proposal.
 
-5. **Repair quality** $\rho_r \mid z \sim \text{TruncGamma}(1 + S_r,\, 1/D_r)$ on $(0, 1)$  
+5. **Repair quality** $\rho_r \mid z \sim \text{TruncGamma}(1 + S_r, 1/D_r)$ on $(0, 1)$  
    — exact conjugate; $S_r$ counts offspring crossing the repair boundary,  
    $D_r = \alpha \sum_{t_j < \tau_r} [e^{-\beta(\tau_r - t_j)} - e^{-\beta(T - t_j)}]/\beta$.
 
@@ -367,7 +367,7 @@ This project demonstrates a complete, end-to-end pipeline for Bayesian maintenan
 decision-making on real-world sensor data, with three principal contributions:
 
 **1. Fully Bayesian DA-Gibbs with (η, β) reparameterization.**  
-Replacing the direct $(\alpha, \beta)$ parameterization with $(\eta = \alpha/\beta,\, \beta)$
+Replacing the direct $(\alpha, \beta)$ parameterization with $(\eta = \alpha/\beta, \beta)$
 eliminates the likelihood ridge that caused $\beta$ to drift toward the prior
 boundary in standard Gibbs sampling. Simulation studies (S1: 8 cycles, S2: 10
 cycles) confirm that all parameters — including $\beta$ — achieve nominal 95%
@@ -385,8 +385,8 @@ exploration–exploitation balance inherent to Thompson Sampling.
 A $K = 3$ multivariate Hawkes model over LPS, Towers, and DV-electric sensor
 streams reveals a statistically significant causal pathway: pressure alarms (LPS)
 and filter-tower failures (Towers) each excite discharge-valve activation (DV)
-with $\hat\eta \approx 0.16$–$0.17$ and a shared half-life of $\approx 47$ minutes
-($\hat\beta = 0.88$ /hr). A cross-signal debounce step is necessary to separate
+with $\hat{\eta} \approx 0.16$–$0.17$ and a shared half-life of $\approx 47$ minutes
+($\hat{\beta} = 0.88$ /hr). A cross-signal debounce step is necessary to separate
 genuine temporal cascades from contemporaneous co-failures — sensors reacting
 within seconds to the same physical fault — before the branching-ratio matrix
 becomes identifiable.
