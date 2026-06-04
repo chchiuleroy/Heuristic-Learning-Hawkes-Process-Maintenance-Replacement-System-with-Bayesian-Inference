@@ -55,7 +55,7 @@ This project addresses all three limitations by modelling failure events as a
 raises the intensity of subsequent failures — and performing fully Bayesian
 inference via **Data Augmentation Gibbs sampling** (DA-Gibbs). The resulting
 posterior uncertainty is propagated directly into the heuristic policy search
-via Thompson Sampling, producing a replacement threshold $c^*$ that is robust
+via Thompson Sampling, producing a replacement threshold $c^{\ast}$ that is robust
 to parameter uncertainty and adapts as field data accumulate.
 
 Two datasets are analyzed:
@@ -71,7 +71,7 @@ Two datasets are analyzed:
 
 ### Intensity function
 
-$$\lambda^*(t) = \mu_0 + \alpha \sum_{t_j < t} e^{-\beta(t - t_j)} \prod_{r: t_j < \tau_r < t} \rho_r$$
+$$\lambda^{\ast}(t) = \mu_0 + \alpha \sum_{t_j < t} e^{-\beta(t - t_j)} \prod_{r: t_j < \tau_r < t} \rho_r$$
 
 | Parameter | Prior | Meaning |
 |---|---|---|
@@ -88,7 +88,7 @@ ridge and yields correct Bayesian coverage.
 ### Heuristic replacement policy
 
 The system is replaced whenever the posterior-predictive intensity crosses a
-threshold: replace at time $\tau$ such that $\lambda^*(\tau) \geq c$.
+threshold: replace at time $\tau$ such that $\lambda^{\ast}(\tau) \geq c$.
 
 The **long-run cost rate** under threshold $c$ follows the Renewal-Reward Theorem:
 
@@ -99,7 +99,7 @@ per-event maintenance costs.
 
 ### Heuristic Learning: State → Policy → Feedback
 
-The optimal threshold $c^*$ is learned through a three-step loop cast as a
+The optimal threshold $c^{\ast}$ is learned through a three-step loop cast as a
 **stochastic multi-armed bandit** problem. A bandit problem is a sequential
 decision task in which an agent repeatedly chooses among $K$ options ("arms"),
 each yielding a stochastic reward, with the goal of identifying the arm with
@@ -145,7 +145,7 @@ Each simulated renewal cycle returns an estimated cost rate $\tilde{C}(c)$,
 which serves as the reward signal for the bandit. When a new maintenance cycle
 is observed in the field, the actual failure times update the posterior
 (Step 1), Thompson Sampling restarts (Step 2), and a refined threshold
-$c^*$ is produced. The sequence $c_1^*, c_2^*, \ldots$ (shown in
+$c^{\ast}$ is produced. The sequence $c_1^{\ast}, c_2^{\ast}, \ldots$ (shown in
 `*_cstar_evolution.png`) converges as posterior uncertainty shrinks —
 reflecting the agent learning to act optimally from accumulated field data.
 
@@ -237,13 +237,13 @@ K=3 multivariate model to expose the causal structure across sensor streams.
 | $\alpha$ | 9.30 | [1.22, 26.8] |
 | $\beta$ | 17.6 | [2.12, 54.5] |
 | $\eta$ | 0.589 | [0.19, 0.96] |
-| Optimal $c^*$ | 38.4 | — |
+| Optimal $c^{\ast}$ | 38.4 | — |
 
 The branching ratio $\eta = 0.59$ indicates that 59% of air-conditioner
 failures are self-excited — each failure transiently raises the risk of the
 next. The excitation decays with half-life $\ln 2 / \beta \approx 0.039$ days
 ($\approx 57$ minutes), suggesting a short-lived stress propagation mechanism.
-The optimal threshold $c^* = 38.4$ events/day is the intensity level at which
+The optimal threshold $c^{\ast} = 38.4$ events/day is the intensity level at which
 preventive replacement becomes more economical than waiting for the next failure,
 as determined by the Renewal–Reward cost minimisation under the learned posterior.
 
@@ -254,7 +254,7 @@ as determined by the Renewal–Reward cost minimisation under the learned poster
 | $\mu_0$ | 0.284 /day | [0.13, 0.48] |
 | $\beta$ | 0.298 /day | [0.08, 0.84] |
 | $\eta$ | 0.570 | [0.16, 0.92] |
-| Optimal $c^*$ | 0.66 /day | — |
+| Optimal $c^{\ast}$ | 0.66 /day | — |
 
 The MetroPT branching ratio $\eta = 0.57$ indicates that 57% of pressure alarms
 are triggered by a previous alarm, with an excitation half-life of
@@ -374,7 +374,7 @@ cycles) confirm that all parameters — including $\beta$ — achieve nominal 95
 posterior coverage after reparameterization.
 
 **2. Thompson Sampling heuristic policy.**  
-The threshold-replacement policy $c^*$ is learned by a Thompson Sampling bandit
+The threshold-replacement policy $c^{\ast}$ is learned by a Thompson Sampling bandit
 that draws parameter vectors directly from the MCMC posterior, propagating
 full Bayesian uncertainty into the policy search without requiring gradients
 or closed-form cost derivatives. Sequential per-cycle updates demonstrate how
@@ -392,8 +392,8 @@ within seconds to the same physical fault — before the branching-ratio matrix
 becomes identifiable.
 
 **Practical implications.**  
-The posterior predictive intensity $\lambda^*(t)$ provides a real-time
-deterioration signal. When $\lambda^*(t)$ exceeds the learned threshold $c^*$,
+The posterior predictive intensity $\lambda^{\ast}(t)$ provides a real-time
+deterioration signal. When $\lambda^{\ast}(t)$ exceeds the learned threshold $c^{\ast}$,
 the Renewal-Reward Theorem guarantees that replacement at that instant minimises
 expected long-run cost — balancing premature replacement against costly
 failure-induced downtime. In the MetroPT APU dataset, the rising alarm rate
@@ -424,7 +424,7 @@ potentially missing the true continuous optimum.
 the same rate, which may be too restrictive; the branching ratios $\eta_{kj}$ are
 assumed stationary over the entire observation period, yet the compressor is
 visibly deteriorating across cycles; and no multivariate replacement policy (i.e.,
-optimal $c^*_k$ per sensor type) is derived — the policy optimisation remains
+optimal $c^{\ast}_k$ per sensor type) is derived — the policy optimisation remains
 univariate.
 
 **Future extensions.**  
@@ -434,7 +434,7 @@ univariate.
   $\beta_{kj}$ per directed pair, allowing different excitation timescales for
   different causal pathways.  
 - **Multivariate replacement policy**: extend the Thompson Sampling bandit to a
-  vector threshold $(c^*_1, \ldots, c^*_K)$, triggering component-specific or
+  vector threshold $(c^{\ast}_1, \ldots, c^{\ast}_K)$, triggering component-specific or
   system-wide replacement based on which sensor intensity crosses its threshold.  
 - **Sequential Monte Carlo**: replace full MCMC re-runs between cycles with
   particle MCMC or SMC samplers for real-time posterior updating as new events
