@@ -93,13 +93,22 @@ def out(fname):
 # ------------------------------------------------------------------
 
 def _debounce(t_raw, deb_days):
-    if len(t_raw) <= 1 or deb_days <= 0:
+    """Sequential greedy debounce: keep an event only if it's >= deb_days
+    after the last KEPT event (not just the previous raw event; comparing to
+    raw neighbours only would over-thin whenever an intermediate event gets
+    dropped)."""
+    if len(t_raw) == 0 or deb_days <= 0:
         return t_raw
-    keep = np.concatenate(([True], np.diff(t_raw) >= deb_days))
-    return t_raw[keep]
+    keep_mask = np.zeros(len(t_raw), dtype=bool)
+    last_kept = -np.inf
+    for idx, t in enumerate(t_raw):
+        if t - last_kept >= deb_days:
+            keep_mask[idx] = True
+            last_kept = t
+    return t_raw[keep_mask]
 
 
-def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=2.0, verbose=True):
+def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=10/60, verbose=True):
     """
     Returns: list of n_cycles dicts, each with
         {'id': int, 'T': float (hours), 'events': [np.array, ...] (K arrays)}
@@ -290,11 +299,14 @@ def gibbs_multivariate(cycles, n_iter=6000, burnin=1500, mh_step=0.55,
         # else: keep previous eta_mat (reject entire matrix update)
 
         # Step 4: MH for beta (log-normal proposal)
+        # Symmetric in log(beta), not in beta, so add the Hastings/Jacobian
+        # correction log(beta_prop/beta).
         beta_prop = beta * np.exp(mh_step * np.random.randn())
         log_r = (log_beta_cond_multi(beta_prop, eta_mat, n_off_total,
                                       dt_off, cycles, _PRIOR['beta'])
                  - log_beta_cond_multi(beta,      eta_mat, n_off_total,
-                                        dt_off, cycles, _PRIOR['beta']))
+                                        dt_off, cycles, _PRIOR['beta'])
+                 + np.log(beta_prop / beta))
         if np.log(np.random.rand()) < log_r:
             beta = beta_prop
             mh_accepted += 1

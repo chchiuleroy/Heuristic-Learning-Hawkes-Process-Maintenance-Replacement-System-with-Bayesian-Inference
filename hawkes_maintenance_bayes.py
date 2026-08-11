@@ -254,14 +254,18 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
         alpha = eta * beta
 
         # Step 4: sample beta  ~  MH with log-normal proposal  (eta fixed, alpha = eta*beta moves)
+        # Proposal is symmetric in log(beta), not in beta itself, so the
+        # log-acceptance ratio needs the Hastings/Jacobian correction log(beta_prop/beta).
         beta_prop = beta * np.exp(mh_step * np.random.randn())
         log_r = (log_beta_conditional(beta_prop, eta, total_n_off,
                                       total_dt_off, cycles_with_rho, PRIOR['beta'])
                  - log_beta_conditional(beta,      eta, total_n_off,
-                                        total_dt_off, cycles_with_rho, PRIOR['beta']))
+                                        total_dt_off, cycles_with_rho, PRIOR['beta'])
+                 + np.log(beta_prop / beta))
         if np.log(np.random.rand()) < log_r:
             beta = beta_prop
             mh_accepted += 1
+        alpha = eta * beta   # keep alpha in sync with beta for Step 5 and next iteration's Step 1
 
         # Step 5: sample rho_r | z  ~  TruncGamma(1+S_r, 1/D_r)  on [0, 1]
         #
@@ -269,8 +273,13 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
         #   ell(rho_r | z) = S_r * log(rho_r) - D_r * rho_r
         # where
         #   S_r = number of offspring events (after tau_r) assigned to a parent before tau_r
-        #   D_r = alpha * sum_{j: t_j < tau_r} [exp(-beta*(tau_r-t_j)) - exp(-beta*(T-t_j))] / beta
-        #       = the part of the compensator that is proportional to rho_r
+        #   D_r = coefficient of rho_r (linear term, other rho's held at their
+        #         current values) in the compensator contributed by parents
+        #         t_j < tau_r. When a LATER repair tau_{r+1} also falls before
+        #         T, the segment beyond it carries survival factor rho_r *
+        #         rho_{r+1} (not rho_r alone) -- integrating straight through
+        #         to T with coefficient 1 (as if tau_r were the only repair)
+        #         is only exact when tau_r is the last repair in the cycle.
         #
         # With Uniform(0,1) prior:  p(rho_r | z) ~ TruncGamma(1+S_r, 1/D_r) on [0,1]
         global_r = 0
@@ -288,13 +297,25 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
                     if z[i] > 0 and events[z[i] - 1] < tau_r:
                         S_r += 1
 
-                # D_r: compensator contribution proportional to rho_r
+                # D_r: piecewise-integrate from tau_r to T, discounting each
+                # segment beyond a later repair by that repair's current rho
+                # (rho_r itself is left as the coefficient being solved for).
+                later_taus = repairs[r_local + 1:]
+                later_rhos = rho_all[global_r + 1: global_r + 1 + len(later_taus)]
+                segs = np.concatenate(([tau_r], later_taus, [T]))
                 D_r = 0.0
                 for t_j in events:
                     if t_j >= tau_r:
                         continue
-                    D_r += (np.exp(-beta * (tau_r - t_j))
-                            - np.exp(-beta * (T - t_j))) / beta
+                    cum = 1.0
+                    for k in range(len(segs) - 1):
+                        t0, t1 = segs[k], segs[k + 1]
+                        if t1 <= t0:
+                            continue
+                        D_r += cum * (np.exp(-beta * (t0 - t_j))
+                                      - np.exp(-beta * (t1 - t_j))) / beta
+                        if k < len(later_rhos):
+                            cum *= later_rhos[k]
                 D_r *= alpha
 
                 if D_r < 1e-12:
@@ -395,6 +416,9 @@ def plot_posteriors(samples, fname='posterior_diagnostics.png'):
 
 def simulate_one_cycle(mu0, alpha, beta, c_threshold, T_max=20.0):
     """Simulate one maintenance cycle until intensity >= c_threshold (replacement)."""
+    if mu0 >= c_threshold:
+        return 0.0, 0, 'threshold'
+
     events  = []
     t       = 0.0
     lam_bar = mu0 + alpha + 1.0
@@ -407,7 +431,9 @@ def simulate_one_cycle(mu0, alpha, beta, c_threshold, T_max=20.0):
         lam_t = mu0 + sum(alpha * np.exp(-beta * (t - tj)) for tj in events)
         if np.random.rand() < lam_t / lam_bar:
             events.append(t)
-            if lam_t >= c_threshold:
+            # lambda*(t) jumps to lam_t + alpha right after this event and only
+            # decays until the next one, so the crossing (if any) happens here.
+            if lam_t + alpha >= c_threshold:
                 return t, len(events), 'threshold'
         lam_bar = max(lam_t + alpha, mu0)
 

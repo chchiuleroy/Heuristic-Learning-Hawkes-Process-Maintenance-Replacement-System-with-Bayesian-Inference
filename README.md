@@ -201,6 +201,8 @@ hawkes_maintenance/
 ├── hawkes_maintenance_bayes.py   # Core: Gibbs sampler + Thompson Sampling
 ├── hawkes_metropt.py             # MetroPT-3 univariate: LPS inference
 ├── hawkes_multivariate.py        # MetroPT-3 K=3 multivariate Hawkes
+├── hawkes_pt.py                  # Parallel Tempering DA-Gibbs (MetroPT-3 LPS)
+├── hawkes_pt_proschan.py         # Parallel Tempering DA-Gibbs (Proschan, with repairs)
 ├── metropt_cycles.json           # Extracted LPS alarm event times (118 events)
 │
 ├── posterior_diagnostics.png          # Proschan: mu0/alpha/beta/eta traces
@@ -231,36 +233,69 @@ K=3 multivariate model to expose the causal structure across sensor streams.
 
 ### Proschan Aircraft Air-Conditioner (univariate — single component)
 
+**Updated 2026-08-11** (two review rounds: Hastings correction + stale-alpha,
+then a second-round finding that the PT script's beta-MH used the marginal
+likelihood instead of the same complete-data conditional as the rest of the
+Gibbs sweep, plus a multi-repair `D_r` fix — see Known Limitations). Table
+below is from `hawkes_maintenance_bayes.py`'s single-chain run and is
+corroborated by an independent 4-replica Parallel Tempering run
+(`hawkes_pt_proschan.py`, $\hat R_{\max}=1.0004$ self-formula / $1.0000$
+arviz rank-normalized split-$\hat R$ — see
+`roy_km/wiki/concept_parallel_tempering.md`): PT gives
+$\mu_0{=}2.36\,[0.81,4.51]$, $\alpha{=}10.10\,[1.90,28.21]$,
+$\beta{=}18.69\,[3.49,54.00]$, $\eta{=}0.589\,[0.23,0.95]$ — the point
+estimates differ somewhat from the single-chain numbers below, but the two
+95% CIs overlap heavily (this is a genuinely wide, right-skewed posterior for
+$\beta$, ESS $\approx$ 1,700–1,900 either way) — consistent with ordinary
+MCMC sampling variability between an independent single-chain run and a
+pooled 4-replica PT run, not evidence of a remaining bug.
+
 | Parameter | Posterior Mean | 95% CI |
 |---|---|---|
-| $\mu_0$ | 2.41 | [0.83, 4.71] |
-| $\alpha$ | 9.30 | [1.22, 26.8] |
-| $\beta$ | 17.6 | [2.12, 54.5] |
-| $\eta$ | 0.589 | [0.19, 0.96] |
-| Optimal $c^{\ast}$ | 38.4 | — |
+| $\mu_0$ | 2.56 | [0.95, 4.80] |
+| $\alpha$ | 13.35 | [3.00, 34.95] |
+| $\beta$ | 27.31 | [5.79, 75.56] |
+| $\eta$ | 0.545 | [0.19, 0.93] |
+| Optimal $c^{\ast}$ | 38.35 | — |
 
-The branching ratio $\eta = 0.59$ indicates that 59% of air-conditioner
+The branching ratio $\eta = 0.55$ indicates that 55% of air-conditioner
 failures are self-excited — each failure transiently raises the risk of the
-next. The excitation decays with half-life $\ln 2 / \beta \approx 0.039$ days
-($\approx 57$ minutes), suggesting a short-lived stress propagation mechanism.
-The optimal threshold $c^{\ast} = 38.4$ events/day is the intensity level at which
-preventive replacement becomes more economical than waiting for the next failure,
-as determined by the Renewal–Reward cost minimisation under the learned posterior.
+next. $\beta$ moved substantially from the pre-fix value (17.6 → 27.3) once
+the missing Hastings correction was added — see "Proschan/MetroPT time unit"
+and "single-chain vs multi-chain" caveats below before quoting a half-life in
+minutes/hours/days. The optimal threshold $c^{\ast} = 38.35$ (same units as
+$\lambda^{\ast}$) is the intensity level at which preventive replacement
+becomes more economical than waiting for the next failure, as determined by
+the (simplified, see Known Limitations) cost-rate minimisation under the
+learned posterior.
 
 ### MetroPT-3 Air Compressor (LPS alarms — univariate — single component)
 
+**Updated 2026-08-11.** `hawkes_metropt.py`'s single **un-cross-checked**
+chain gave $\mu_0{=}0.381$, $\beta{=}7.57\,[0.14,53.0]$, $\eta{=}0.379$ after
+the fix — but with no second chain to compare against. Running the
+independent 4-replica Parallel Tempering sampler (`hawkes_pt.py`) on the same
+(debounce-fixed, 121-event) data converged cleanly
+($\hat R_{\max}=1.0010$ self-formula / $1.0000$ arviz) to a **very different**
+region of parameter space. Table below uses the PT numbers as the trustworthy
+ones (see "single-chain vs multi-chain" in Known Limitations for why):
+
 | Parameter | Posterior Mean | 95% CI |
 |---|---|---|
-| $\mu_0$ | 0.284 /day | [0.13, 0.48] |
-| $\beta$ | 0.298 /day | [0.08, 0.84] |
-| $\eta$ | 0.570 | [0.16, 0.92] |
-| Optimal $c^{\ast}$ | 0.66 /day | — |
+| $\mu_0$ | 0.244 /day | [0.11, 0.42] |
+| $\alpha$ | 0.195 | [0.08, 0.34] |
+| $\beta$ | 0.330 /day | [0.13, 0.65] |
+| $\eta$ | 0.651 | [0.32, 0.95] |
 
-The MetroPT branching ratio $\eta = 0.57$ indicates that 57% of pressure alarms
-are triggered by a previous alarm, with an excitation half-life of
-$\ln 2 / \beta \approx 2.3$ days. The rising alarm rate across cycles
-(0.37 → 0.69 → 0.79 → 0.60 events/day) reflects compressor deterioration, with
-Cycle 3 peaking at the documented June 5–7 air leak failure.
+The branching ratio $\eta = 0.65$ indicates that 65% of pressure alarms are
+triggered by a previous alarm, with excitation half-life
+$\ln 2/\beta \approx 2.1$ days. Event extraction now yields 121 LPS events
+(was 118 pre-fix debounce correction), rates 0.38 → 0.69 → 0.84 → 0.60
+events/day across the four cycles — still rising toward the documented
+June 5–7 air-leak failure in Cycle 3. **$c^{\ast}$ is not re-quoted here**:
+`thompson_policy_search()` only re-ran against the (unreliable) single-chain
+posterior in this pass; re-run against the PT posterior before citing a
+threshold.
 
 ### MetroPT-3 Air Compressor (K=3 multivariate — multi-component)
 
@@ -268,6 +303,32 @@ The univariate model treats LPS alarms as a single point process. The
 multivariate extension asks a deeper question: do failures in one sensor
 stream causally trigger failures in another? Three APU sensor streams are
 modelled jointly (time unit: hours):
+
+> **⚠️ 2026-08-11 finding — event counts/results below are NOT re-validated,
+> do not trust either version.** Fixing the debounce bug (see Known
+> Limitations) to correctly compare each candidate event to the last *kept*
+> event, rather than the previous *raw* one, was expected to only ever
+> increase event counts modestly. Instead it revealed that the raw
+> **Towers** and **DV-electric** columns are not sparse/rare-event signals at
+> all: before any debounce, `Towers` has **32,290** raw 1→0 transitions over
+> the ~7-month window (median gap **2 minutes**) and `DV_eletric` has
+> **15,724** raw 0→1 transitions (median gap **17 minutes**) — both consistent
+> with continuous, routine duty-cycling of the compressor's drying towers and
+> discharge valve, not sporadic failure events. A 1-hour debounce (chosen when
+> this feature was engineered) collapses that down to only ~58/~60 "events"
+> under the **old, buggy** debounce (which happened, by an unrelated bug, to
+> be far more aggressive at collapsing near-threshold runs than a correct
+> debounce), but to **~2,340–2,560** "events" once the debounce bug is fixed —
+> neither number represents a principled definition of a Towers/DV-electric
+> "failure event". **The table, background rates, decay rate, and
+> branching-ratio matrix below (and the "DV ← LPS/Towers causal pathway"
+> conclusion built on them) predate this finding and should not be cited until
+> Towers/DV-electric get a proper event definition** (e.g. abnormal duty-cycle
+> duration rather than raw transitions, or a much longer/adaptive debounce) —
+> this is a data/feature-engineering design decision, not something
+> auto-fixed here. LPS is unaffected (127 raw transitions, median gap 24h — a
+> genuinely sparse alarm signal); its univariate results above are unaffected
+> by this issue.
 
 | Type | Signal | Events (after debounce) | Event definition |
 |---|---|---|---|
@@ -306,15 +367,35 @@ self- or cross-excitation once contemporaneous co-failures are removed.
 
 ### Simulation Verification
 
-Two synthetic scenarios with known true parameters:
+Two synthetic scenarios with known true parameters. **Not a real coverage
+study** (see Known Limitations: each scenario is one simulated dataset, not
+many independent replicates) — and, after the first round of sampler fixes
+(Hastings correction), the single result turned out **not to be robust to the
+random seed either**. A second review round then found that the `rho`
+conditional's `D_r` term was only exact when a cycle has a single repair (true
+for the real Proschan data, but S2 has 2 repairs/cycle) — fixing it measurably
+improved the seed=42/S2 result, but did **not** fix the seed=123/S2 failure,
+confirming these are two separate issues:
 
-| Scenario | Description | Coverage |
-|---|---|---|
-| S1 Sparse | Fast decay ($\beta=3$), 8 cycles, 1 repair/cycle | **12/12 (100%)** |
-| S2 Rich | Slow decay ($\beta=1$), 10 cycles, 2 repairs/cycle | **24/24 (100%)** |
+| Scenario | Description | seed=42, round 1 (Hastings only) | seed=42, round 2 (+ $D_r$ fix) | seed=123, round 2 |
+|---|---|---|---|---|
+| S1 Sparse | 8 cycles, 1 repair/cycle | 11/12 (92%) — $\beta$ missed | 11/12 (92%) — $\beta$ missed ($D_r$ fix is a no-op: 1 repair/cycle) | 12/12 (100%) |
+| S2 Rich | 10 cycles, 2 repairs/cycle | 23/24 (96%) — $\beta$ missed | **24/24 (100%)** | 20/24 (83%) — $\mu_0$, $\alpha$, $\beta$, $\eta$ missed |
 
-All parameters (including $\beta$) achieve nominal 95% coverage after the
-$(\eta, \beta)$ reparameterization.
+The seed=123/S2 run is the one still worth worrying about: even after the
+$D_r$ fix, the chain drifted to $\beta \approx 313$ (posterior mean; true
+$\beta=1$), close to the prior's upper bound (500), with $\eta$ collapsing to
+$\approx 0.04$ (true $\eta=0.5$) — the same "large-$\beta$/tiny-$\eta$"
+degenerate corner the $(\eta,\beta)$ reparameterization was originally
+introduced to avoid (see "Model" section above), and the same failure pattern
+independently found for the real MetroPT data (see "single-chain vs
+multi-chain divergence" below). **Read as: both the Hastings-correction and
+$D_r$ fixes removed real, measurable biases, but neither guarantees a single
+chain won't still land in a degenerate mode for a given dataset/seed —
+coverage and posterior numbers from any single-chain run in this repo should
+be treated as provisional until cross-checked (e.g. with
+`hawkes_pt.py`/`hawkes_pt_proschan.py` where a PT counterpart exists, or by
+rerunning with 2-3 different seeds).**
 
 ---
 
@@ -349,7 +430,35 @@ python hawkes_metropt.py
 
 # MetroPT K=3 multivariate (LPS + Towers + DV-electric)
 python hawkes_multivariate.py
+
+# Parallel Tempering DA-Gibbs (4 replicas x 5 temperatures, multi-core):
+# alternative sampler for cross-checking convergence via Rhat/ESS
+python hawkes_pt.py             # MetroPT-3 LPS
+python hawkes_pt_proschan.py    # Proschan (with imperfect repairs)
 ```
+
+**PT scripts, methodology caveats (2026-08-11 code review, two rounds):**
+round 1 found the DA-Gibbs steps tempered the *complete-data* conditionals
+(branching weights raised to `inv_temp`) while replica-exchange swaps and the
+reported $\hat R$ diagnostic used the *marginal* Hawkes likelihood and a
+self-written Gelman–Rubin formula that divided the between-chain variance by
+the number of chains instead of chains−1 (over-optimistic $\hat R$) — the
+$\hat R$ formula is now fixed and re-validated against `arviz`
+(`hawkes_pt.py` $\hat R_{\max}=1.0000$, `hawkes_pt_proschan.py`
+$\hat R_{\max}=1.0000$ — both genuinely converged, unlike the sibling RFL
+project's PT run). Round 2 found the beta MH step itself was **also** using
+the marginal likelihood — inconsistent with the complete-data conditional
+used by every other step in the same sweep — and has been fixed to match
+(both PT scripts now use the same `log_beta_conditional()` pattern as
+`hawkes_maintenance_bayes.py`); this changed the reported Proschan PT
+posterior meaningfully (see "Proschan" results above) but left MetroPT's PT
+posterior nearly unchanged. **Still unresolved:** replica-exchange swaps
+themselves still compare the *marginal* Hawkes likelihood across
+temperatures, while the within-chain kernel now consistently uses the
+complete-data conditional — this swap/kernel target mismatch is a deeper
+design issue than either of the two above and has not been fixed; treat it
+as a caveat on the PT results' theoretical rigor even though empirical
+convergence looks clean.
 
 **MetroPT data setup:**  
 Download `MetroPT3(AirCompressor).csv` from the
@@ -426,6 +535,63 @@ assumed stationary over the entire observation period, yet the compressor is
 visibly deteriorating across cycles; and no multivariate replacement policy (i.e.,
 optimal $c^{\ast}_k$ per sensor type) is derived — the policy optimisation remains
 univariate.
+
+*Methodology (surfaced by code review, 2026-08-11, not yet redesigned)*:
+- `thompson_policy_search()` is a heuristic lower-confidence-bound arm selector
+  (try every arm once, then pick `argmin(mean − 1·SE + noise)`), not textbook
+  Thompson Sampling / probability matching; posterior draws are used to *evaluate*
+  the chosen arm's cost, not to *select* it via a sampled reward model.
+- `estimate_cost_rate()` only charges `C_P` (preventive) and `C1` (per-event); the
+  declared `C_F` (failure cost) and `C2` are unused, and a simulated cycle that
+  times out without ever crossing the threshold is costed identically to one that
+  triggers a preventive replacement. The Renewal–Reward formula quoted above is
+  therefore not what is actually being minimised — c\* should be read as "threshold
+  minimising a per-event-plus-fixed-cost proxy", not the full cost model.
+- `thompson_policy_search()` draws `(mu0, alpha, beta)` from the posterior but not
+  `rho`; the repair-quality parameter does not currently feed into the policy
+  simulation despite being part of the fitted model.
+- The simulation-verification "coverage" numbers (S1: 12/12, S2: 24/24) are from a
+  **single** synthetic dataset per scenario — they show the sampler recovers the
+  true parameters within its 95% credible interval on one draw, not an estimated
+  frequentist coverage probability (which needs many independent replicate
+  datasets per scenario).
+- The multivariate branching-ratio "significance" calls (e.g. DV←LPS, DV←Towers)
+  are based on a 95% CI excluding 0, but every $\eta_{kj}$ has support on $(0,1)$
+  by prior construction — a positive-support parameter's CI essentially always
+  excludes 0 at typical sample sizes, so this is a weaker signal than a symmetric
+  CI-excludes-zero test would normally imply. Formal significance would need a
+  spike-and-slab prior, model comparison, or a pre-registered effect-size threshold.
+- $\mu_0$ (and $\mu_k$ in the multivariate model) is described in places as an "age
+  trend"; in the current implementation it is a constant background rate within
+  each cycle — there is no age covariate or continuous time-trend term.
+- **Proschan/MetroPT time unit unresolved**: this README and the wiki project page
+  describe Proschan $\beta$/half-life/$c^{\ast}$ in "day" units, but
+  `hawkes_pt_proschan.py`'s own docstring and interpretation output label the same
+  event values as "1000s of hours" — a ~41x unit conflict on any half-life claim.
+  Not resolved here (would require checking the original Roy (2010) / Sheu, Chiu,
+  Hsu (2010) source); treat any half-life stated in minutes/hours/days for
+  Proschan as provisional until the unit is confirmed.
+- **Single-chain vs multi-chain divergence (found during this review's reruns)**:
+  re-running `hawkes_metropt.py` (single chain, no $\hat R$ diagnostic possible)
+  after the sampler fixes gave $\beta \approx 7.6$/day, but the independent
+  4-replica `hawkes_pt.py` run — confirmed converged by both the in-repo
+  Gelman-Rubin formula and `arviz`'s stricter rank-normalized split-$\hat R$ —
+  converged instead to $\beta \approx 0.26$/day, a >25x difference. A second,
+  independent check on `hawkes_maintenance_bayes.py`'s own simulation-verification
+  scenarios (same code, different random seed: 123 instead of the pipeline's
+  default 42) reproduced the same failure pattern on simulated S2 data — even
+  after also fixing the multi-repair `D_r` bug (see round-2 findings above),
+  $\beta$ still drifted to $\approx 313$ (true value 1.0), close to the prior
+  boundary, missing 4 of 4 headline parameters (see Simulation Verification
+  above) — ruling out $D_r$ as the (sole) explanation and confirming this is a
+  genuine, still-unresolved single-chain mixing weakness, not a residual coding
+  bug. This means a bug-free single Gibbs chain can still silently settle in an
+  unrepresentative, degenerate region of the posterior depending on the
+  dataset/seed; **only multi-chain-diagnosed (PT) numbers, or single-chain
+  numbers cross-checked across 2-3 seeds, should be treated as validated**. The
+  K=3 multivariate model (`hawkes_multivariate.py`) has no PT counterpart in
+  this repo, so its single-chain results carry the same unverified risk and
+  have not been cross-checked.
 
 **Future extensions.**  
 - **Non-homogeneous background**: model $\mu_0(t)$ with a parametric trend to

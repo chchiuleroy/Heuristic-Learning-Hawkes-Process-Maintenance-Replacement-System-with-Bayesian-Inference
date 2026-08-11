@@ -87,11 +87,18 @@ def load_metropt_cycles(csv_path, debounce_days=DEBOUNCE_DAYS, verbose=True):
         t_raw  = np.array([(t - cs).total_seconds() / 86400
                            for t in evt_abs[mask]])
 
-        # debounce: keep only events ≥ debounce_days after previous
-        if len(t_raw) > 1 and debounce_days > 0:
-            keep = np.concatenate(([True],
-                                   np.diff(t_raw) >= debounce_days))
-            t_norm = t_raw[keep]
+        # debounce: sequential greedy scan — keep an event only if it's >=
+        # debounce_days after the last KEPT event (not just the previous raw
+        # event; comparing to raw neighbours only would over-thin whenever an
+        # intermediate event gets dropped).
+        if len(t_raw) > 0 and debounce_days > 0:
+            keep_mask = np.zeros(len(t_raw), dtype=bool)
+            last_kept = -np.inf
+            for idx, tt in enumerate(t_raw):
+                if tt - last_kept >= debounce_days:
+                    keep_mask[idx] = True
+                    last_kept = tt
+            t_norm = t_raw[keep_mask]
         else:
             t_norm = t_raw
 
@@ -159,15 +166,17 @@ def plot_rate_evolution(cycles, samples, fname='metropt_rate_evolution.png'):
     # E[lambda*] = mu0 / (1 - eta) for stationary Hawkes
     eta_mean = eta_arr.mean()
     pred_rate = mu0_mean / max(1 - eta_mean, 1e-6)
+    # Per-draw stationary rate, so the band reflects mu0's own uncertainty and
+    # the mu0-eta posterior correlation, not just eta's marginal spread.
+    stat_rate_draws = mu0_arr / np.maximum(1 - eta_arr, 1e-6)
+    band_lo, band_hi = np.percentile(stat_rate_draws, [2.5, 97.5])
 
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.bar(cycle_ids, emp_rates, color='steelblue', alpha=0.7,
            label='Observed LPS rate (events/day)')
     ax.axhline(pred_rate, color='red', ls='--', lw=1.5,
                label=f'Posterior mean rate = {pred_rate:.3f}/day')
-    ax.fill_between([0.5, len(cycles) + 0.5],
-                    [mu0_mean / max(1 - np.percentile(eta_arr, 97.5), 1e-6)] * 2,
-                    [mu0_mean / max(1 - np.percentile(eta_arr,  2.5), 1e-6)] * 2,
+    ax.fill_between([0.5, len(cycles) + 0.5], [band_lo] * 2, [band_hi] * 2,
                     color='red', alpha=0.15, label='95% posterior band')
     ax.set_xlabel('Maintenance cycle')
     ax.set_ylabel('LPS alarm rate (events/day)')
