@@ -162,7 +162,46 @@ def log_beta_conditional(beta_val, eta, total_n_off, total_dt_off,
 # 3.  DA-Gibbs sampler
 # -----------------------------------------------------------------
 
-def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
+def _split_rhat(draws_1d):
+    """Single-chain split-Rhat (2026-08-13, added to diagnose the coverage
+    study's beta/alpha/eta undercoverage finding -- see
+    [[project_hawkes_maintenance]]): splits one chain's post-burnin draws in
+    half and treats the two halves as 2 independent chains for the standard
+    Gelman-Rubin Rhat. This is the textbook way to get a convergence
+    diagnostic when only a single chain was run (used by Stan/arviz for
+    chains=1) -- it can catch poor within-chain mixing (e.g. the chain
+    getting stuck in one region for the first half, another for the second)
+    that a single global posterior summary can't reveal."""
+    n = len(draws_1d)
+    half = n // 2
+    chains = np.stack([draws_1d[:half], draws_1d[half:2*half]])  # (2, half)
+    cm = chains.mean(axis=1)
+    gm = cm.mean()
+    B = half * np.var(cm, ddof=1)
+    W = chains.var(axis=1, ddof=1).mean()
+    var_hat = (half - 1) / half * W + B / half
+    return float(np.sqrt(var_hat / max(W, 1e-15)))
+
+
+def _ess_bulk_1d(draws_1d):
+    """Autocorrelation-based effective sample size for a single 1D chain
+    (same method used elsewhere in this project, e.g. hawkes_pt.py's
+    ess_bulk()) -- added 2026-08-13 alongside _split_rhat() for the same
+    coverage-study diagnostic purpose."""
+    x = draws_1d - draws_1d.mean()
+    n = len(x)
+    fft = np.fft.rfft(x, n=2*n)
+    ac = np.fft.irfft(fft * np.conj(fft))[:n]
+    ac = ac / (np.arange(n, 0, -1) * (x.var() + 1e-15))
+    rho = ac[1:]
+    pairs = rho[:-1] + rho[1:]
+    cut = next((i for i, p in enumerate(pairs) if p < 0), len(pairs))
+    tau = 1.0 + 2.0 * rho[:cut+1].sum()
+    return float(n / max(tau, 1.0))
+
+
+def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True,
+                  return_diagnostics=False):
     """
     Full Bayesian Gibbs sampler for the Trend-Hawkes maintenance model.
     (eta, beta) reparameterization: eta = alpha/beta (branching ratio) is the
@@ -291,6 +330,7 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
             repairs = c['repairs']
             T       = c['T']
             z       = z_cache[c_idx]
+            rho_vec = rho_for_cycle(c_idx)
             for r_local, tau_r in enumerate(repairs):
                 # S_r: offspring events after repair that were assigned a pre-repair parent
                 S_r = 0
@@ -303,6 +343,17 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
                 # D_r: piecewise-integrate from tau_r to T, discounting each
                 # segment beyond a later repair by that repair's current rho
                 # (rho_r itself is left as the coefficient being solved for).
+                # Each parent t_j < tau_r also needs discounting by any EARLIER
+                # repairs strictly between t_j and tau_r (2026-08-13 fix -- 小o
+                # review caught this missing factor: for the 2nd+ repair in a
+                # cycle, the segment beyond tau_r was implicitly using survival
+                # factor 1 for that stretch instead of the product of earlier
+                # repairs' rho, biasing D_r -- and hence the rho_r conditional --
+                # for any cycle with >1 repair. No-op for each cycle's first
+                # repair (r_local==0, nothing earlier to multiply in), so the
+                # real Proschan/MetroPT data (<=1 repair/cycle) is unaffected;
+                # only affects multi-repair synthetic scenarios (S2). See
+                # [[project_hawkes_maintenance]].
                 later_taus = repairs[r_local + 1:]
                 later_rhos = rho_all[global_r + 1: global_r + 1 + len(later_taus)]
                 segs = np.concatenate(([tau_r], later_taus, [T]))
@@ -310,7 +361,7 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
                 for t_j in events:
                     if t_j >= tau_r:
                         continue
-                    cum = 1.0
+                    cum = survival_factor(t_j, tau_r, repairs, rho_vec)
                     for k in range(len(segs) - 1):
                         t0, t1 = segs[k], segs[k + 1]
                         if t1 <= t0:
@@ -344,7 +395,20 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True):
         status = "OK" if 0.15 < mh_rate < 0.60 else "adjust mh_step"
         print(f"  MH accept rate (beta) = {mh_rate:.2%}  [{status}]")
 
-    return samples[burnin:]
+    post = samples[burnin:]
+    if not return_diagnostics:
+        return post
+
+    # 2026-08-13: optional diagnostics (mh_rate, split-Rhat, ESS per param)
+    # for the coverage-study undercoverage investigation -- see
+    # [[project_hawkes_maintenance]]. Off by default so every existing
+    # caller's `samples = gibbs_hawkes(...)` keeps working unchanged.
+    diag = {'mh_rate_beta': mh_rate}
+    for key in ('mu0', 'eta', 'beta', 'alpha'):
+        v = np.array([s[key] for s in post])
+        diag[f'split_rhat_{key}'] = _split_rhat(v)
+        diag[f'ess_{key}'] = _ess_bulk_1d(v)
+    return post, diag
 
 
 # -----------------------------------------------------------------

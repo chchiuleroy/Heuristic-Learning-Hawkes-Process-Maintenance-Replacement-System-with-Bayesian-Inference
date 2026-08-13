@@ -613,10 +613,14 @@ decision-making on real-world sensor data, with three principal contributions:
 
 **1. Fully Bayesian DA-Gibbs with (η, β) reparameterization.**  
 Replacing the direct $(\alpha, \beta)$ parameterization with $(\eta = \alpha/\beta, \beta)$
-eliminates the likelihood ridge that caused $\beta$ to drift toward the prior
-boundary in standard Gibbs sampling. Simulation studies (S1: 8 cycles, S2: 10
-cycles) confirm that all parameters — including $\beta$ — achieve nominal 95%
-posterior coverage after reparameterization.
+was intended to eliminate the likelihood ridge that caused $\beta$ to drift
+toward the prior boundary in standard Gibbs sampling. **This claim does not
+hold under the sparse S1/S2 synthetic regime** — see the 2026-08-13 coverage-study
+and root-cause bullets in Limitations below; $\beta$/$\alpha$/$\eta$ can still
+drift toward the prior boundary there, just via a different mechanism (a
+saturating compensator penalty) than the one this reparameterization was
+designed to fix. The real Proschan-data results (single-chain and PT
+cross-checked) are not affected.
 
 **2. Thompson Sampling heuristic policy.**  
 The threshold-replacement policy $c^{\ast}$ is learned by a Thompson Sampling bandit
@@ -737,6 +741,47 @@ univariate.
   scenario's own coverage estimate, but means S1 and S2 replicates aren't
   mutually independent). See [[project_hawkes_maintenance]] for the full
   results table and discussion of likely causes.
+- **Investigated 2026-08-13 (root cause of the above, not fully resolved) —
+  the `beta` conditional has a saturation pathology under sparse data:** as
+  $\beta\to\infty$, the compensator penalty $\eta\beta\Lambda(\beta)$
+  saturates to a constant (numerically confirmed: $\beta\Lambda(\beta)\to
+  N_{\text{events}}$ as $\beta$ ranges 1–500), so the only force left
+  penalising runaway $\beta$ is the linear term $-\beta\sum\Delta
+  t_{\text{off}}$ — which vanishes whenever a Gibbs sweep's branching
+  assignment happens to pick very few offspring with tiny gaps to their
+  parent (common under S1/S2's low branching ratio + few events/cycle). A
+  live 6000-iteration trace (S1, seed=1) shows this happening repeatedly:
+  `n_off` dropping to 1 with `dt_off`≈0.001 drives $\beta$ to 200–480 (prior
+  upper bound 500). 小o review tempered this finding: the "$n_{\text{off}}/
+  \Delta t_{\text{off}}$ tracks the sampled $\beta$" check is partly
+  circular ($z$ is drawn *using* the current $\beta$, so agreement is
+  expected, not independent proof), and 5 same-initial-value/different-seed
+  runs aren't a true dispersed multi-start test — confirming this is really
+  a **posterior** feature (vs. a DA-sampler mixing artifact) needs
+  deliberately-dispersed low/med/high-$\beta$ chains cross-checked against
+  an independent marginal-$z$ likelihood (grid/profile), which has **not**
+  been done. 小o found no bug in `compute_alpha_compensator()`/
+  `log_beta_conditional()`/the $z$-weights/Hastings correction along this
+  derivation chain — but *did* independently catch a real, separate bug:
+  Step 5's $\rho_r$ conditional (`D_r`) was missing the survival-factor
+  discount from any *earlier* repair within the same cycle (only affects
+  cycles with >1 repair; a no-op for each cycle's first repair). Fixed and
+  verified against an independent numerical derivative of
+  `compute_alpha_compensator()` (fixed formula: 0.511237, exact match;
+  buggy formula: 0.610638, ~19% off). Re-running S2 (the only scenario with
+  >1 repair/cycle — S1 and the real Proschan/MetroPT data are unaffected:
+  Proschan cycles have ≤1 repair, MetroPT has 0 by design) confirms the fix
+  helps but isn't the whole story: `beta` posterior means moved toward the
+  true value (1.0) for all 5 seeds (162.84→109.41, 14.89→2.21, 2.01→1.65,
+  88.97→35.50, 209.09→202.11), but 3/5 seeds remain 35×–200× too high.
+  **Conclusion: `beta`/`alpha`/`eta` coverage in the sparse S1/S2 synthetic
+  regime is an open, documented limitation, not something the $(\eta,\beta)$
+  reparameterization alone resolves** (see Conclusions §1 above) — the real
+  Proschan headline numbers are unaffected (independently cross-checked via
+  `hawkes_pt_proschan.py`). See [[project_hawkes_maintenance]] for the full
+  derivation and next-step options (dispersed-chain confirmatory experiment,
+  reshaping the $\beta$ prior as a sensitivity check, or PT for the
+  coverage-study replicates).
 - **Resolved 2026-08-13 — model comparison confirms cross-excitation, on
   firmer ground than the old CI-vs-zero heuristic:** the multivariate
   branching-ratio "significance" calls (e.g. DV←LPS, DV←Towers) used to
