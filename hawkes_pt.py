@@ -13,6 +13,30 @@ The tempered target flattens the likelihood:
   log pi_{T_k}(theta | data) = (1/T_k) * log L(data | theta) + log prior(theta)
 
 High-T chains explore freely -> swap good modes to cold chain.
+
+2026-08-12 swap-ratio fix (Geyer 1991 "complete data exchange"):
+  Steps 1-4 of _gibbs_step all consistently temper the COMPLETE-DATA
+  (theta, z) density: Step 1 raises the branching weights to inv_temp
+  before renormalizing, and Steps 2-4's Gamma/MH conditionals scale their
+  sufficient statistics by inv_temp -- so the within-chain kernel is an
+  exact Gibbs sampler for pi_k(theta, z) ~ [p(data, z | theta)]^(1/T_k) *
+  prior(theta) (verified: at T=1 this reduces exactly to the true
+  posterior, matching the classical Tanner-Wong Data Augmentation result).
+  The swap step previously used the MARGINAL Hawkes likelihood (z summed
+  out) to compare theta_i, theta_j -- but summing z out AFTER tempering
+  is not the same object as tempering the marginal likelihood directly
+  (Jensen: sum_z f(z)^(1/T) != (sum_z f(z))^(1/T) for T != 1), so the swap
+  was using the wrong density for what the within-chain kernels actually
+  target. Fixed by making z part of each chain's persistent state and
+  swapping the full (theta, z) pair using log_complete_data_ll() at each
+  side's own inv_temp -- the standard "complete data exchange" swap for
+  PT with data augmentation (Geyer, 1991, "Markov chain Monte Carlo
+  maximum likelihood"; the general principle -- augmented-state swaps
+  must exchange the complete configuration, not just theta -- is also
+  standard in Metropolis-coupled MCMC / MC^3 for auxiliary-variable
+  models). All priors here are flat/uniform indicators, so prior(theta)
+  raised to any positive power is unchanged -- whether the prior itself
+  is "tempered" is moot for this model.
 """
 
 import os
@@ -101,8 +125,11 @@ def compute_alpha_compensator(events, beta, T):
 
 def log_likelihood_hawkes(mu0, eta, beta, cycles):
     """
-    Full log-likelihood for Hawkes process (no repairs).
-    Integrated form (not conditional on z).
+    Full (marginal, z integrated out) log-likelihood for Hawkes process (no
+    repairs). No longer used by the PT sampler itself (see module docstring
+    -- replica-exchange swaps now use log_complete_data_ll() instead); kept
+    as a standalone reference/diagnostic (e.g. for a future WAIC/marginal-
+    likelihood check against the complete-data-based posterior).
     """
     alpha = eta * beta
     ll = 0.0
@@ -144,21 +171,32 @@ def log_beta_conditional(beta_val, eta, total_n_off, total_dt_off, cycles, beta_
             - alpha_val * Lambda_total)
 
 
-def log_prior(mu0, eta, beta):
-    if not (PRIOR['mu0'][0] < mu0 < PRIOR['mu0'][1]):
+def log_complete_data_ll(mu0, eta, beta, z_cache, cycles):
+    """Complete-data log-likelihood log p(data, z | theta) for a FIXED
+    branching assignment z_cache (one int array per cycle: 0=background,
+    k=index+1 of the parent event within that cycle). This is what
+    _gibbs_step's Steps 1-4 actually target (see module docstring) -- the
+    correct density for replica-exchange swap acceptance, unlike the
+    marginal log_likelihood_hawkes() which integrates z out."""
+    if mu0 <= 0 or beta <= 0:
         return -np.inf
-    if not (1e-6 < eta < 1.0 - 1e-6):
+    alpha = eta * beta
+    if alpha <= 0:
         return -np.inf
-    if not (PRIOR['beta'][0] < beta < PRIOR['beta'][1]):
-        return -np.inf
-    return 0.0
-
-
-def log_posterior(mu0, eta, beta, cycles):
-    lp = log_prior(mu0, eta, beta)
-    if not np.isfinite(lp):
-        return -np.inf
-    return lp + log_likelihood_hawkes(mu0, eta, beta, cycles)
+    ll = 0.0
+    for c, z in zip(cycles, z_cache):
+        events = c['events']
+        T = c['T']
+        n_bg = int(np.sum(z == 0))
+        off_mask = z > 0
+        n_off = int(off_mask.sum())
+        if n_off > 0:
+            dt = events[off_mask] - events[z[off_mask] - 1]
+            ll += n_off * np.log(alpha) - beta * dt.sum()
+        ll += n_bg * np.log(mu0)
+        ll -= mu0 * T
+        ll -= alpha * compute_alpha_compensator(events, beta, T)
+    return ll
 
 
 # ======================================================================
@@ -168,7 +206,12 @@ def log_posterior(mu0, eta, beta, cycles):
 def _gibbs_step(mu0, eta, beta, cycles, inv_temp, mh_step, rng):
     """
     One DA-Gibbs iteration at inverse temperature inv_temp = 1/T.
-    Returns updated (mu0, eta, beta, mh_accepted).
+    Returns updated (mu0, eta, beta, z_cache, mh_accepted). z_cache is this
+    sweep's freshly-drawn branching assignment (one int array per cycle) --
+    needed by the caller for replica-exchange swaps, see module docstring.
+    mh_step is the CALLER's fully-resolved beta-proposal step size (already
+    includes the Self-Regulating alpha scaling, which the caller freezes
+    after warmup -- see _run_pt_replica, 2026-08-12 fix).
     """
     alpha = eta * beta
     total_T = sum(c['T'] for c in cycles)
@@ -177,32 +220,42 @@ def _gibbs_step(mu0, eta, beta, cycles, inv_temp, mh_step, rng):
     total_n_off = 0
     total_dt_off = 0.0
     total_Lambda = 0.0
+    z_cache = []
 
     # Step 1: sample branching assignment z (at temperature)
     for c in cycles:
         events = c['events']
         T = c['T']
         N = len(events)
+        z = np.zeros(N, dtype=int)
 
         for i in range(N):
-            w = np.empty(i + 1)
-            w[0] = mu0
+            # Log-domain weights, tempered BEFORE normalizing/exponentiating
+            # (2026-08-12 fix, 小o review): the previous version floored
+            # linear-scale weights to 1e-15 before raising to inv_temp, which
+            # inflates the floor itself at high T -- e.g. a genuinely
+            # negligible parent (true weight ~1e-20) got floored UP to
+            # 1e-15 and THEN raised to inv_temp=0.2, landing at ~1e-3, no
+            # longer negligible relative to the other candidates. Working in
+            # log-space and tempering the log-weights directly avoids ever
+            # needing a floor, since log-sum-exp normalization handles
+            # arbitrarily small true weights without underflow.
+            logw = np.empty(i + 1)
+            logw[0] = np.log(mu0)
             for j in range(i):
-                w[j + 1] = alpha * np.exp(-beta * (events[i] - events[j]))
-            w = np.maximum(w, 1e-15)
-
-            # Temper the weights (flatten at high T)
-            if inv_temp < 1.0:
-                w = w ** inv_temp
-
+                logw[j + 1] = np.log(alpha) - beta * (events[i] - events[j])
+            logw *= inv_temp
+            w = np.exp(logw - logw.max())
             w /= w.sum()
             z_i = rng.choice(len(w), p=w)
+            z[i] = z_i
             if z_i == 0:
                 total_n_bg += 1
             else:
                 total_n_off += 1
                 total_dt_off += events[i] - events[z_i - 1]
 
+        z_cache.append(z)
         total_Lambda += compute_alpha_compensator(events, beta, T)
 
     # Step 2: sample mu0 | z  ~  TruncGamma(1+n_bg, 1/T_total)
@@ -231,6 +284,7 @@ def _gibbs_step(mu0, eta, beta, cycles, inv_temp, mh_step, rng):
     if PRIOR['beta'][0] < beta_prop < PRIOR['beta'][1]:
         lp_curr = log_beta_conditional(beta, eta, total_n_off, total_dt_off, cycles, PRIOR['beta'])
         lp_prop = log_beta_conditional(beta_prop, eta, total_n_off, total_dt_off, cycles, PRIOR['beta'])
+
         # Tempered log-ratio
         log_r = inv_temp * (lp_prop - lp_curr) + np.log(beta_prop / beta)
         mh_accepted = 0
@@ -240,7 +294,7 @@ def _gibbs_step(mu0, eta, beta, cycles, inv_temp, mh_step, rng):
     else:
         mh_accepted = 0
 
-    return mu0, eta, beta, mh_accepted
+    return mu0, eta, beta, z_cache, mh_accepted
 
 
 def _sample_trunc_gamma(shape, scale, lo, hi, rng):
@@ -291,19 +345,39 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
 
     t0 = time.time()
 
+    zs = [None] * K            # this sweep's z per chain, needed by the swap step below
+    frozen_alpha = np.ones(K)  # Self-Reg alpha, frozen once warmup ends (see below)
+
     for it in range(n_total):
         # --- Run one Gibbs step for each temperature chain ---
+        # Self-Regulating alpha (2026-08-12 fix, see module docstring
+        # "Self-Regulating detailed-balance fix"): letting alpha keep
+        # varying with the chain's state DURING the draws actually used for
+        # inference makes the proposal scale state-dependent, which needs a
+        # Hastings correction a first attempt at deriving got wrong badly
+        # enough to blow sigma up to ~1e45 in testing -- not a safe thing to
+        # hand-derive per script. Instead: let alpha keep adapting during
+        # warmup exactly as before, then FREEZE it to a plain constant for
+        # every draws-phase iteration. A frozen scale needs no Hastings
+        # correction beyond the existing log-Jacobian term (mh_step is then
+        # just an ordinary fixed-step log-normal RW).
         for k in range(K):
-            sv      = np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])])
-            alpha_k = _self_reg_alpha(sv, wvs[k])
-            mu0s[k], etas[k], betas[k], mh_acc = _gibbs_step(
+            if it < n_warmup:
+                sv = np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])])
+                frozen_alpha[k] = _self_reg_alpha(sv, wvs[k])
+            mu0s[k], etas[k], betas[k], zs[k], mh_acc = _gibbs_step(
                 mu0s[k], etas[k], betas[k], cycles,
-                inv_temps[k], mh_step * alpha_k, rng
+                inv_temps[k], mh_step * frozen_alpha[k], rng
             )
             mh_acc_total[k] += mh_acc
-            wvs[k].update(np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])]))
+            if it < n_warmup:
+                wvs[k].update(np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])]))
 
-        # --- Replica exchange ---
+        # --- Replica exchange ("complete data exchange", Geyer 1991): swap
+        # the FULL (theta, z) state and evaluate acceptance with the
+        # complete-data likelihood -- see module docstring for why this
+        # must match the within-chain kernel's actual target, not the
+        # marginal Hawkes likelihood. ---
         if (it + 1) % swap_interval == 0:
             pairs = list(range(K - 1))
             if rng.uniform() < 0.5:
@@ -313,15 +387,16 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
                 j = i + 1
                 n_swaps_attempted += 1
 
-                lp_i = log_posterior(mu0s[i], etas[i], betas[i], cycles)
-                lp_j = log_posterior(mu0s[j], etas[j], betas[j], cycles)
+                ll_i = log_complete_data_ll(mu0s[i], etas[i], betas[i], zs[i], cycles)
+                ll_j = log_complete_data_ll(mu0s[j], etas[j], betas[j], zs[j], cycles)
 
-                if np.isfinite(lp_i) and np.isfinite(lp_j):
-                    log_swap = (inv_temps[i] - inv_temps[j]) * (lp_j - lp_i)
+                if np.isfinite(ll_i) and np.isfinite(ll_j):
+                    log_swap = (inv_temps[i] - inv_temps[j]) * (ll_j - ll_i)
                     if np.log(rng.uniform()) < log_swap:
                         mu0s[i], mu0s[j] = mu0s[j], mu0s[i]
                         etas[i], etas[j] = etas[j], etas[i]
                         betas[i], betas[j] = betas[j], betas[i]
+                        zs[i], zs[j] = zs[j], zs[i]
                         for _k in (i, j):
                             _sv = np.array([np.log(max(mu0s[_k], 1e-12)), etas[_k], np.log(betas[_k])])
                             wvs[_k].reset_mean(_sv)

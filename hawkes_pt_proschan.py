@@ -20,6 +20,16 @@ Hawkes model parameters: (mu0, eta=alpha/beta, beta)
   - eta: branching ratio (self-excitation strength)
   - beta: decay rate of excitation kernel
   - rho: repair quality (per repairable catastrophic failure)
+
+2026-08-12 swap-ratio fix (Geyer 1991 "complete data exchange"): see
+hawkes_pt.py's module docstring for the full derivation -- same issue, same
+fix, here extended to include rho. Steps 1-5 of _gibbs_step all consistently
+temper the COMPLETE-DATA (theta, rho, z) density; the swap step previously
+compared theta/rho across chains using the MARGINAL Hawkes likelihood (z
+summed out), which is a different object once tempering is involved (Jensen:
+sum_z f(z)^(1/T) != (sum_z f(z))^(1/T) for T != 1). Fixed by making z part
+of each chain's persistent state and swapping the full (theta, rho, z)
+configuration using log_complete_data_ll() at each side's own inv_temp.
 """
 
 import os
@@ -133,7 +143,10 @@ def compute_alpha_compensator(events, repairs, rho_vec, beta, T):
 
 
 def log_likelihood_hawkes(mu0, eta, beta, rho_all, cycles):
-    """Full log-likelihood for Hawkes process with repairs."""
+    """Full (marginal, z integrated out) log-likelihood for Hawkes process
+    with repairs. No longer used by the PT sampler itself (see module
+    docstring -- replica-exchange swaps now use log_complete_data_ll()
+    instead); kept as a standalone reference/diagnostic."""
     alpha = eta * beta
     ll = 0.0
     global_r = 0
@@ -189,23 +202,42 @@ def log_beta_conditional(beta_val, eta, total_n_off, total_dt_off, rho_all, cycl
             - alpha_val * Lambda_total)
 
 
-def log_prior(mu0, eta, beta, rho_all):
-    if not (PRIOR['mu0'][0] < mu0 < PRIOR['mu0'][1]):
+def log_complete_data_ll(mu0, eta, beta, rho_all, z_cache, cycles):
+    """Complete-data log-likelihood log p(data, z | theta, rho) for a FIXED
+    branching assignment z_cache (one int array per cycle: 0=background,
+    k=index+1 of the parent event within that cycle). This is what
+    _gibbs_step's Steps 1-5 actually target (see module docstring) -- the
+    correct density for replica-exchange swap acceptance, unlike the
+    marginal log_likelihood_hawkes() which integrates z out."""
+    if mu0 <= 0 or beta <= 0:
         return -np.inf
-    if not (1e-6 < eta < 1.0 - 1e-6):
-        return -np.inf
-    if not (PRIOR['beta'][0] < beta < PRIOR['beta'][1]):
+    alpha = eta * beta
+    if alpha <= 0:
         return -np.inf
     if len(rho_all) > 0 and (np.any(rho_all <= 0) or np.any(rho_all >= 1)):
         return -np.inf
-    return 0.0
 
+    ll = 0.0
+    global_r = 0
+    for c, z in zip(cycles, z_cache):
+        events = c['events']
+        repairs = c['repairs']
+        T = c['T']
+        n_r = len(repairs)
+        rho_vec = rho_all[global_r: global_r + n_r] if n_r > 0 else np.array([])
+        global_r += n_r
 
-def log_posterior(mu0, eta, beta, rho_all, cycles):
-    lp = log_prior(mu0, eta, beta, rho_all)
-    if not np.isfinite(lp):
-        return -np.inf
-    return lp + log_likelihood_hawkes(mu0, eta, beta, rho_all, cycles)
+        n_bg = int(np.sum(z == 0))
+        ll += n_bg * np.log(mu0)
+        for i, zi in enumerate(z):
+            if zi > 0:
+                j = zi - 1
+                dt = events[i] - events[j]
+                sf = survival_factor(events[j], events[i], repairs, rho_vec)
+                ll += np.log(alpha) - beta * dt + np.log(max(sf, 1e-300))
+        ll -= mu0 * T
+        ll -= alpha * compute_alpha_compensator(events, repairs, rho_vec, beta, T)
+    return ll
 
 
 # ======================================================================
@@ -228,7 +260,15 @@ def _sample_trunc_gamma(shape, scale, lo, hi, rng):
 # ======================================================================
 
 def _gibbs_step(mu0, eta, beta, rho_all, cycles, inv_temp, mh_step, rng):
-    """One DA-Gibbs iteration at inverse temperature inv_temp."""
+    """One DA-Gibbs iteration at inverse temperature inv_temp. Returns
+    (mu0, eta, beta, rho_all, z_cache, mh_accepted) -- z_cache is this
+    sweep's freshly-drawn branching assignment, needed by the caller for
+    replica-exchange swaps, see module docstring.
+    mh_step is the CALLER's fully-resolved beta-proposal step size (already
+    includes the Self-Regulating alpha scaling, which the caller freezes
+    after warmup -- see _run_pt_replica, 2026-08-12 fix).
+    """
+
     alpha = eta * beta
     total_T = sum(c['T'] for c in cycles)
 
@@ -253,14 +293,18 @@ def _gibbs_step(mu0, eta, beta, rho_all, cycles, inv_temp, mh_step, rng):
         z = np.zeros(N, dtype=int)
 
         for i in range(N):
-            w = np.empty(i + 1)
-            w[0] = mu0
+            # Log-domain weights, tempered BEFORE normalizing/exponentiating
+            # (2026-08-12 fix, 小o review) -- see hawkes_pt.py's Step 1 for
+            # why: flooring linear-scale weights before raising to inv_temp
+            # inflates the floor itself at high T, corrupting the tempered
+            # z-conditional. Working in log-space needs no floor.
+            logw = np.empty(i + 1)
+            logw[0] = np.log(mu0)
             for j in range(i):
                 sf = survival_factor(events[j], events[i], repairs, rho_vec)
-                w[j + 1] = alpha * np.exp(-beta * (events[i] - events[j])) * sf
-            w = np.maximum(w, 1e-15)
-            if inv_temp < 1.0:
-                w = w ** inv_temp
+                logw[j + 1] = np.log(alpha) - beta * (events[i] - events[j]) + np.log(sf)
+            logw *= inv_temp
+            w = np.exp(logw - logw.max())
             w /= w.sum()
             z[i] = rng.choice(len(w), p=w)
 
@@ -302,6 +346,7 @@ def _gibbs_step(mu0, eta, beta, rho_all, cycles, inv_temp, mh_step, rng):
     if PRIOR['beta'][0] < beta_prop < PRIOR['beta'][1]:
         lp_curr = log_beta_conditional(beta, eta, total_n_off, total_dt_off, rho_all, cycles, PRIOR['beta'])
         lp_prop = log_beta_conditional(beta_prop, eta, total_n_off, total_dt_off, rho_all, cycles, PRIOR['beta'])
+
         log_r = inv_temp * (lp_prop - lp_curr) + np.log(beta_prop / beta)
         if np.log(rng.uniform()) < log_r:
             beta = beta_prop
@@ -353,7 +398,7 @@ def _gibbs_step(mu0, eta, beta, rho_all, cycles, inv_temp, mh_step, rng):
                     )
                 global_r += 1
 
-    return mu0, eta, beta, rho_all, mh_accepted
+    return mu0, eta, beta, rho_all, z_cache, mh_accepted
 
 
 # ======================================================================
@@ -392,18 +437,27 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
 
     t0 = time.time()
 
+    zs = [None] * K            # this sweep's z_cache per chain, needed by the swap step below
+    frozen_alpha = np.ones(K)  # Self-Reg alpha, frozen once warmup ends (2026-08-12 fix,
+                                # see hawkes_pt.py's module docstring for why a per-iteration
+                                # Hastings correction was abandoned in favor of this)
+
     for it in range(n_total):
         for k in range(K):
-            sv      = np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])])
-            alpha_k = _self_reg_alpha(sv, wvs[k])
-            mu0s[k], etas[k], betas[k], rhos[k], mh_acc = _gibbs_step(
+            if it < n_warmup:
+                sv = np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])])
+                frozen_alpha[k] = _self_reg_alpha(sv, wvs[k])
+            mu0s[k], etas[k], betas[k], rhos[k], zs[k], mh_acc = _gibbs_step(
                 mu0s[k], etas[k], betas[k], rhos[k].copy(), cycles,
-                inv_temps[k], mh_step * alpha_k, rng
+                inv_temps[k], mh_step * frozen_alpha[k], rng
             )
             mh_acc_total[k] += mh_acc
-            wvs[k].update(np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])]))
+            if it < n_warmup:
+                wvs[k].update(np.array([np.log(max(mu0s[k], 1e-12)), etas[k], np.log(betas[k])]))
 
-        # Replica exchange
+        # Replica exchange ("complete data exchange", Geyer 1991): swap the
+        # FULL (theta, rho, z) state and evaluate acceptance with the
+        # complete-data likelihood -- see module docstring.
         if (it + 1) % swap_interval == 0:
             pairs = list(range(K - 1))
             if rng.uniform() < 0.5:
@@ -412,16 +466,17 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
             for i in pairs:
                 j = i + 1
                 n_swaps_attempted += 1
-                lp_i = log_posterior(mu0s[i], etas[i], betas[i], rhos[i], cycles)
-                lp_j = log_posterior(mu0s[j], etas[j], betas[j], rhos[j], cycles)
+                ll_i = log_complete_data_ll(mu0s[i], etas[i], betas[i], rhos[i], zs[i], cycles)
+                ll_j = log_complete_data_ll(mu0s[j], etas[j], betas[j], rhos[j], zs[j], cycles)
 
-                if np.isfinite(lp_i) and np.isfinite(lp_j):
-                    log_swap = (inv_temps[i] - inv_temps[j]) * (lp_j - lp_i)
+                if np.isfinite(ll_i) and np.isfinite(ll_j):
+                    log_swap = (inv_temps[i] - inv_temps[j]) * (ll_j - ll_i)
                     if np.log(rng.uniform()) < log_swap:
                         mu0s[i], mu0s[j] = mu0s[j], mu0s[i]
                         etas[i], etas[j] = etas[j], etas[i]
                         betas[i], betas[j] = betas[j], betas[i]
                         rhos[i], rhos[j] = rhos[j].copy(), rhos[i].copy()
+                        zs[i], zs[j] = zs[j], zs[i]
                         for _k in (i, j):
                             _sv = np.array([np.log(max(mu0s[_k], 1e-12)), etas[_k], np.log(betas[_k])])
                             wvs[_k].reset_mean(_sv)

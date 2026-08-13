@@ -2,14 +2,57 @@
 K=3 Multivariate Hawkes Process — MetroPT-3 Air Compressor
 ===========================================================
 Event types (three APU sensor streams):
-  Type 0  LPS 0->1          (10-min per-signal debounce)  low-pressure alarm
-  Type 1  Towers 1->0       ( 1-hr  per-signal debounce)  tower filtration drop
-  Type 2  DV_electric 0->1  ( 1-hr  per-signal debounce)  discharge valve activation
+  Type 0  LPS                (10-min per-signal debounce)   low-pressure alarm,
+                              event = raw 0->1 transition
+  Type 1  Towers             (abnormal duty-cycle duration)  tower filtration
+  Type 2  DV_electric        (abnormal duty-cycle duration)  discharge valve
 
-A 10-minute cross-signal debounce is applied globally to remove contemporaneous
-co-failures (multiple sensors responding within seconds to the same physical fault).
+A 2-minute cross-signal debounce is applied globally to remove contemporaneous
+co-failures (multiple sensors responding within seconds to the same physical
+fault). Shrunk from the original 10 minutes on 2026-08-12 — see
+`load_multivariate_cycles`'s docstring for why.
 
 Time unit: HOURS throughout (priors, intensities, beta).
+
+**2026-08-12 event-definition redesign (Towers/DV-electric only).**
+The original Type 1/2 definition (raw 1->0 / 0->1 state transition, 1-hr
+debounce) was discovered on 2026-08-11 to be invalid: before any debounce,
+Towers flips 32,290 times (median gap 2 min) and DV_eletric flips 15,724
+times (median gap 17 min) over the ~7-month window — both consistent with
+routine compressor duty-cycling, not sporadic failure events. See
+roy_km/wiki/project_hawkes_maintenance.md's 2026-08-11 danger callout and
+this repo's README "Known Limitations" for the full writeup.
+
+Roy's decision (2026-08-12): redefine the "event" for these two signals as
+**an abnormal duty-cycle duration**, not a state transition. For each signal,
+p99 thresholds are computed separately for ON-duration and OFF-duration runs
+across the full dataset (see `_extract_runs` / `_duration_anomaly_events`).
+A run that reaches its threshold fires exactly one event, timestamped at
+`run_start + threshold` (first-crossing, not run-end) so *each individual
+event's timing* is causal — deciding it fired only uses that run's own
+elapsed duration, not its eventual total length or any other run. This is
+NOT the same as the pipeline being real-time-deployable end to end: the p99
+thresholds themselves are fit with full-dataset hindsight (same retrospective
+convention as this project's other fixed constants, e.g. the debounce
+windows), so they encode information a live system wouldn't have at cycle 1.
+LPS is unaffected (127 raw transitions, median gap 24h — genuinely sparse
+already) and keeps the original transition-based definition.
+
+**2026-08-12 小o review (first pass, incorporated):** caught that the first
+and last run of each duration_anomaly signal are left-/right-censored (see
+`_extract_runs`) and must be excluded from thresholding/event-firing — fixed
+below. Also flagged that the 10-minute cross-signal debounce (designed to
+strip literal same-instant multi-sensor artifacts under the old
+transition-based definition) now measurably suppresses genuine cross-type
+pairs under the new, already-sparse definition: 213/922 (23%) of raw
+Towers/DV/LPS events are dropped for being within 10 min of a
+different-type event, concentrated on DV↔Towers (155 of those 213) — exactly
+the pathway the K=3 model exists to characterize. Not yet resolved; flagged
+to Roy before the official full re-run (see README "Known Limitations").
+
+This event definition is an engineering judgment call, not something Roy
+specified down to the exact formula — flagged for 小o review and Roy's
+sign-off before the official full re-run.
 
 Model
 -----
@@ -37,10 +80,10 @@ DA-Gibbs steps (per iteration)
 
 Key result
 ----------
-  beta = 0.88 /hr (half-life ~47 min).
-  Significant: DV <- LPS (eta=0.16) and DV <- Towers (eta=0.17).
-  Interpretation: pressure alarms and filter-tower drops trigger discharge
-  valve activation within ~47 minutes as part of the compressor control loop.
+  PROVISIONAL — pending official re-run under the new Towers/DV event
+  definition above. Do not cite the pre-2026-08-12 "beta=0.88/hr,
+  DV<-LPS/Towers" numbers; they were computed on the invalid transition-based
+  event definition.
 """
 
 import os, sys
@@ -60,18 +103,20 @@ import hawkes_maintenance_bayes as hmb
 # Config
 # ------------------------------------------------------------------
 # Time unit: HOURS (events/hour, beta in 1/hour)
-#   LPS 10-min debounce → min gap = 0.167 hr; Towers/DV 1-hr debounce → 1 hr
+#   LPS 10-min per-signal debounce → min gap = 0.167 hr; Towers/DV have no
+#   per-signal debounce (deb_hr=0) since abnormal-duration events are
+#   already sparse by construction (2026-08-12 redesign)
 #   beta ~ U(0.1, 100)/hr  →  half-lives from 0.007 hr (25 s) to 6.9 hr
 _PRIOR = {'mu': (0.0001, 1.0), 'beta': (0.1, 100.0)}
 _TIME_UNIT = 'hours'          # label for plots / summaries
 
 _SIGNALS = [
-    dict(col='LPS',        from_v=0, to_v=1, deb_hr=10/60,
+    dict(col='LPS', event_type='transition', from_v=0, to_v=1, deb_hr=10/60,
          label='LPS (low-pressure alarm)'),
-    dict(col='Towers',     from_v=1, to_v=0, deb_hr=1.0,
-         label='Towers (filter tower drop)'),
-    dict(col='DV_eletric', from_v=0, to_v=1, deb_hr=1.0,
-         label='DV-electric (valve activation)'),
+    dict(col='Towers', event_type='duration_anomaly', pct=99, deb_hr=0.0,
+         label='Towers (abnormal duty-cycle duration)'),
+    dict(col='DV_eletric', event_type='duration_anomaly', pct=99, deb_hr=0.0,
+         label='DV-electric (abnormal duty-cycle duration)'),
 ]
 K = len(_SIGNALS)
 TYPE_NAMES = ['LPS', 'Towers', 'DV']
@@ -108,7 +153,58 @@ def _debounce(t_raw, deb_days):
     return t_raw[keep_mask]
 
 
-def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=10/60, verbose=True):
+def _extract_runs(df, col):
+    """Split a binary column into maximal constant-value runs.
+
+    Returns (vals, starts, dur_s): vals[i] in {0,1} is the run's state,
+    starts[i] its start timestamp, dur_s[i] its duration in seconds — measured
+    as the time until the *next* run starts (the state's own next observed
+    transition), not "own last sample + an assumed sampling step". This
+    needs no assumption about (possibly irregular) sampling gaps — the raw
+    data has 331 gaps over 60s, up to 172,918s (~48hr), so a fixed
+    median-step correction would misestimate duration for runs adjacent to
+    one of those gaps.
+
+    The first run is left-censored (its true start, before the dataset
+    begins, is unknown) and the last is right-censored (still ongoing, or
+    unresolved, at the point the dataset stops recording) — dur_s[0] and
+    dur_s[-1] are set to NaN and MUST be dropped by the caller before
+    thresholding or firing anomaly events on them.
+    """
+    s = df[col].fillna(0).astype(int)
+    run_id = (s.diff().fillna(1) != 0).cumsum()
+    g = df.groupby(run_id)
+    starts = g['timestamp'].first().to_numpy()
+    vals   = s.groupby(run_id).first().to_numpy()
+    dur_s  = np.full(len(starts), np.nan)
+    dur_s[:-1] = np.diff(starts) / np.timedelta64(1, 's')
+    return vals, starts, dur_s
+
+
+def _duration_anomaly_events(vals, starts, dur_s, on_thr_s, off_thr_s):
+    """First-crossing abnormal-duration events (see module docstring).
+
+    A run fires exactly one event, at `start + threshold`, once its elapsed
+    duration strictly exceeds the threshold for its state (ON uses
+    on_thr_s, OFF uses off_thr_s). Runs that resolve before crossing their
+    threshold fire nothing. Timestamped at first-crossing (not run end) so
+    the definition is causal: it only uses information available at the
+    moment the event fires, not the run's eventual total length.
+
+    Strict `>` (not `>=`) matters here: Towers OFF-duration is quantized,
+    with 23.4% of all OFF runs landing exactly on its p99 value (60s) —
+    almost certainly a control-loop lockout floor, not variation in failure
+    risk. `>=` would flag that entire quantized mode as "anomalous" (24%
+    of runs); `>` correctly isolates only the runs that exceed it (0.5%).
+    """
+    thr_s   = np.where(vals == 1, on_thr_s, off_thr_s)
+    is_anom = dur_s > thr_s
+    fire_ts = (pd.to_datetime(starts[is_anom])
+               + pd.to_timedelta(thr_s[is_anom], unit='s'))
+    return pd.Series(fire_ts).sort_values().reset_index(drop=True)
+
+
+def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=2/60, verbose=True):
     """
     Returns: list of n_cycles dicts, each with
         {'id': int, 'T': float (hours), 'events': [np.array, ...] (K arrays)}
@@ -116,19 +212,52 @@ def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=10/60, verbose=True
     cross_deb_hr: after any event of any type, no event of any type
         for this many hours.  Removes contemporaneous co-failures
         (multiple sensors responding to the same physical event within
-        minutes) while keeping events genuinely separated in time.
+        seconds) while keeping events genuinely separated in time.
+
+    2026-08-12: shrunk from 10 min to 2 min after 小o review + Roy's decision.
+    Under the old transition-based event definition, 10 min was needed to
+    strip routine near-simultaneous duty-cycle noise. Under the new
+    abnormal-duration definition the events are already sparse, and at 10
+    min this debounce was found to silently drop 226/951 (23.8%) of raw
+    events for being within 10 min of a different-type event — concentrated
+    on DV<->Towers (167 of those), the exact pathway the K=3 model exists to
+    characterize. At 2 min the drop rate is 8/951 (0.8%); at 30s it's 0/951
+    (no genuinely-simultaneous multi-sensor artifacts left to strip at all
+    under this event definition) — see 小o review notes above.
     """
     if verbose:
         print(f"  Reading {os.path.basename(csv_path)} ...")
     df = pd.read_csv(csv_path, parse_dates=['timestamp'])
     df = df.sort_values('timestamp').reset_index(drop=True)
 
-    # Extract per-signal raw transition times
+    # Extract per-signal raw event times: LPS uses state transitions;
+    # Towers/DV-electric use abnormal duty-cycle-duration onsets (2026-08-12
+    # redesign, see module docstring) since their raw transitions are routine
+    # duty-cycling, not sparse failure events.
     evt_abs = []
+    anomaly_thresholds = {}
     for sig in _SIGNALS:
-        s  = df[sig['col']].fillna(0).astype(int)
-        tr = (s.shift(1) == sig['from_v']) & (s == sig['to_v'])
-        evt_abs.append(df.loc[tr, 'timestamp'].reset_index(drop=True))
+        if sig['event_type'] == 'transition':
+            s  = df[sig['col']].fillna(0).astype(int)
+            tr = (s.shift(1) == sig['from_v']) & (s == sig['to_v'])
+            evt_abs.append(df.loc[tr, 'timestamp'].reset_index(drop=True))
+        else:  # 'duration_anomaly'
+            vals, starts, dur_s = _extract_runs(df, sig['col'])
+            # Drop the left-censored first run and right-censored last run
+            # (unknown true start/end — see _extract_runs docstring) before
+            # they can pollute the threshold estimate or fire a spurious
+            # boundary event.
+            vals, starts, dur_s = vals[1:-1], starts[1:-1], dur_s[1:-1]
+            on_thr_s  = float(np.percentile(dur_s[vals == 1], sig['pct']))
+            off_thr_s = float(np.percentile(dur_s[vals == 0], sig['pct']))
+            anomaly_thresholds[sig['col']] = {'on_s': on_thr_s, 'off_s': off_thr_s}
+            evt_abs.append(_duration_anomaly_events(
+                vals, starts, dur_s, on_thr_s, off_thr_s))
+    if verbose and anomaly_thresholds:
+        print("  Abnormal duty-cycle duration thresholds (p99, full dataset):")
+        for col, thr in anomaly_thresholds.items():
+            print(f"    {col:12s}  ON >{thr['on_s']:8.1f}s   "
+                  f"OFF >{thr['off_s']:8.1f}s")
 
     cycles = []
     for c_idx, (cs, ce) in enumerate(zip(_CYCLE_STARTS, _CYCLE_ENDS)):
@@ -160,7 +289,7 @@ def load_multivariate_cycles(csv_path=CSV_PATH, cross_deb_hr=10/60, verbose=True
 
     if verbose:
         print(f"  {K} event types, {len(cycles)} cycles  "
-              f"[time unit = hours, cross_deb={cross_deb_hr:.1f}hr]")
+              f"[time unit = hours, cross_deb={cross_deb_hr*60:.1f}min]")
         for k, sig in enumerate(_SIGNALS):
             counts = [len(c['events'][k]) for c in cycles]
             print(f"    Type {k} ({sig['label']:<36s}): "
@@ -463,7 +592,7 @@ if __name__ == '__main__':
 
     # [A] Load
     print("\n[A] Loading 3-variate event data...")
-    cycles = load_multivariate_cycles(CSV_PATH, cross_deb_hr=10/60, verbose=True)
+    cycles = load_multivariate_cycles(CSV_PATH, cross_deb_hr=2/60, verbose=True)
 
     plot_event_counts(cycles, out('multivariate_event_counts.png'))
 

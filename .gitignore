@@ -5,3 +5,5 @@ __pycache__/
 
 # recall
 .recall/history.md
+*.npy
+.recall/
