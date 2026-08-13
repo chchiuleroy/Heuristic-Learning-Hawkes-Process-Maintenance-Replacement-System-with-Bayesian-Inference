@@ -50,7 +50,10 @@ CYCLES = [
      'T': 1.45},
 ]
 
-COST  = {'C_P': 500, 'C_F': 1000, 'C1': 300, 'C2': 400}
+COST  = {'C_P': 500, 'C1': 300}
+# 2026-08-13: dropped unused 'C_F'/'C2' keys (Roy confirmed these were
+# leftover from an earlier cost-model design; estimate_cost_rate() has
+# only ever read 'C_P'/'C1' -- see [[project_hawkes_maintenance]]).
 PRIOR = {'mu0': (0.01, 100.0), 'beta': (0.50, 500.0)}
 
 
@@ -495,8 +498,22 @@ def thompson_policy_search(samples, cost_params,
                            c_grid=None, n_sim=200, n_rounds=250,
                            verbose=True):
     """
-    Thompson Sampling + UCB hybrid to find optimal replacement threshold c*.
+    Thompson Sampling to find optimal replacement threshold c*.
     Replace machine when lambda*(t) >= c*.
+
+    2026-08-13 rewrite (Roy decision, see [[project_hawkes_maintenance]]):
+    this used to be a heuristic lower-confidence-bound selector
+    (argmin(mean - 1*SE + noise)) mislabeled as Thompson Sampling --
+    posterior draws only *evaluated* the chosen arm's cost, they never
+    *selected* it via a sampled reward model. Now each arm c's true mean
+    cost rate is treated as having an (empirical-Bayes) Gaussian belief
+    N(mean(c_obs[c]), se(c_obs[c])^2) -- se = sample SD / sqrt(n), so the
+    belief concentrates as more observations arrive, same quantity the old
+    LCB code already tracked. Each round draws ONE Thompson sample per arm
+    from its own belief and picks the arm with the lowest sampled value
+    (minimizing cost, so argmin not argmax) -- this is the standard
+    "posterior sampling for arm selection" definition of Thompson Sampling,
+    not just posterior draws used to score an already-chosen arm.
     """
     if c_grid is None:
         c_grid = np.linspace(1.0, 40.0, 30)
@@ -513,16 +530,20 @@ def thompson_policy_search(samples, cost_params,
 
         unexplored = [c for c in c_grid if c not in explored]
         if unexplored:
+            # Bootstrap each arm with one observation so every arm has a
+            # (however wide) belief distribution before Thompson sampling
+            # starts -- a standard practical initialization, not a
+            # deviation from Thompson Sampling itself.
             c_try = unexplored[0]
             explored.add(c_try)
         else:
-            lcb = {}
+            ts_sample = {}
             for c in c_grid:
                 obs = c_obs[c]
                 m   = np.mean(obs)
                 se  = np.std(obs) / np.sqrt(len(obs)) if len(obs) > 1 else 1e6
-                lcb[c] = m - 1.0 * se + 0.3 * se * np.random.randn()
-            c_try = min(lcb, key=lcb.get)
+                ts_sample[c] = np.random.normal(m, se)
+            c_try = min(ts_sample, key=ts_sample.get)
 
         cr = estimate_cost_rate(mu0_s, alpha_s, beta_s, c_try, cost_params,
                                 n_sim=n_sim)

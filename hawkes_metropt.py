@@ -39,7 +39,9 @@ import hawkes_maintenance_bayes as hmb
 #   beta: U(0.05, 200)    half-life from 0.003 to 14 days
 _PRIOR_METRO = {'mu0': (0.001, 20.0), 'beta': (0.05, 200.0)}
 
-COST_METRO = {'C_P': 500, 'C_F': 2000, 'C1': 300, 'C2': 500}
+COST_METRO = {'C_P': 500, 'C1': 300}
+# 2026-08-13: dropped unused 'C_F'/'C2' keys, same cleanup as
+# hawkes_maintenance_bayes.py's COST -- see [[project_hawkes_maintenance]].
 
 # Documented maintenance dates (from paper Table 1)
 _MAINTENANCE_DATES = [

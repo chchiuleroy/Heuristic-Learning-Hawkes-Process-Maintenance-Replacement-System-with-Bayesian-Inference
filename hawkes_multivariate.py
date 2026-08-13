@@ -308,6 +308,63 @@ def compensator_j(events_j, T, beta):
     return float(np.sum((1.0 - np.exp(-beta * (T - events_j))) / beta))
 
 
+def log_likelihood_multivariate_cycle(mu, eta_mat, beta, cycle):
+    """Observed-data log-likelihood of ONE cycle's K-variate event data under
+    (mu, eta_mat, beta), with the latent branching assignment z integrated
+    out (2026-08-13, terminology corrected after 小o review: this is NOT a
+    "marginal likelihood" in the Bayesian model-evidence sense -- theta is
+    still a fixed input, nothing is integrated over theta's prior). It's the
+    direct point-process likelihood (sum of log-intensity at each event,
+    minus the compensator), same closed form as the univariate version in
+    hawkes_pt.py's log_likelihood_hawkes() extended to K types; no explicit
+    z needed since Hawkes process likelihoods have this closed form
+    regardless of what DA-Gibbs samples internally.
+
+    Modeling assumptions this formula bakes in (小o review, 2026-08-13):
+    (1) no residual excitation history carries across a cycle boundary --
+    each cycle starts "fresh" at intensity mu_k, so the likelihood has no
+    cross-cycle history term; (2) simultaneous-timestamp events never excite
+    each other (matches the strict `<` used in Gibbs Step 1's branching
+    candidates and here). Both are real modeling choices for coarse or
+    cycle-segmented timestamp data, not incidental implementation details.
+
+    2026-08-13, added for [[project_hawkes_maintenance]]'s LOO model
+    comparison (model_comparison.py): treats CYCLE as the unit of comparison
+    (there are only 4). This is valid specifically because each cycle is a
+    separated maintenance period where the Hawkes history genuinely resets
+    (assumption (1) above) -- it answers "how well does this model predict a
+    whole new cycle", not a general exchangeability claim about Hawkes data
+    (individual events within a cycle are NOT exchangeable under a
+    self-exciting process; a different question -- predicting further
+    events within an ONGOING cycle from its own prefix history -- would need
+    a different evaluation, e.g. leave-future-out/rolling-origin scoring,
+    not addressed here).
+    """
+    T    = cycle['T']
+    evts = cycle['events']
+    ll   = 0.0
+    for k in range(K):
+        ek = evts[k]
+        if len(ek) > 0:
+            lam = np.full(len(ek), mu[k])
+            for j in range(K):
+                ej = evts[j]
+                if len(ej) == 0 or eta_mat[k, j] == 0.0:
+                    continue
+                diff = ek[:, None] - ej[None, :]           # (n_k, n_j)
+                contrib = np.where(diff > 0, np.exp(-beta * np.where(diff > 0, diff, 0.0)), 0.0)
+                lam = lam + eta_mat[k, j] * beta * contrib.sum(axis=1)
+            if np.any(lam <= 0):
+                return -np.inf
+            ll += float(np.sum(np.log(lam)))
+        ll -= mu[k] * T
+        for j in range(K):
+            if eta_mat[k, j] == 0.0:
+                continue
+            ll -= eta_mat[k, j] * beta * compensator_j(evts[j], T, beta)
+    return ll
+
+
 # ------------------------------------------------------------------
 # 3.  Log-conditional for beta (multivariate)
 # ------------------------------------------------------------------
@@ -335,10 +392,20 @@ def log_beta_cond_multi(beta_val, eta_mat, n_off_total, dt_off_total,
 # ------------------------------------------------------------------
 
 def gibbs_multivariate(cycles, n_iter=6000, burnin=1500, mh_step=0.55,
-                        verbose=True):
+                        verbose=True, restrict_diagonal=False):
     """
     Full Bayesian DA-Gibbs for K-variate Hawkes (shared beta, no repairs).
     Returns post-burnin samples.
+
+    restrict_diagonal (2026-08-13, added for [[project_hawkes_maintenance]]'s
+    model-comparison work): when True, fits the RESTRICTED model with no
+    cross-type excitation (eta_kj = 0 for k != j) -- each type only branches
+    from its own past events, equivalent to K independent univariate
+    self-exciting Hawkes processes sharing nothing but this being run in one
+    pass. Used as the null/simpler model in the WAIC/LOO comparison against
+    the full cross-excitation model (see model_comparison.py) that addresses
+    the "CI-excludes-zero on a positive-support prior is a weak significance
+    signal" limitation noted in README.md.
     """
     total_T = sum(c['T'] for c in cycles)
 
@@ -381,7 +448,13 @@ def gibbs_multivariate(cycles, n_iter=6000, burnin=1500, mh_step=0.55,
                     # Build weight vector
                     w    = [mu[k]]
                     info = [(None, None)]   # (parent_type, parent_dt)
-                    for j in range(K):
+                    # restrict_diagonal: only type k's own past events can be
+                    # parents (eta_kj is forced to 0 for j!=k in Step 3 below
+                    # anyway, so this is equivalent to just skipping candidates
+                    # that would always get weight 0 -- done explicitly here
+                    # to avoid ever evaluating the excluded cross-type sums).
+                    source_types = [k] if restrict_diagonal else range(K)
+                    for j in source_types:
                         past = evts[j][evts[j] < t_ik]
                         if len(past) == 0:
                             continue
@@ -413,19 +486,39 @@ def gibbs_multivariate(cycles, n_iter=6000, burnin=1500, mh_step=0.55,
 
         # Step 3: Sample eta_kj independently, then check stationarity
         new_eta = np.zeros((K, K))
-        for k in range(K):
-            for j in range(K):
-                scale  = 1.0 / (beta * Lambda[j] + 1e-12)
-                new_eta[k, j] = hmb.sample_trunc_gamma(
-                    shape=1.0 + n_off[k, j],
-                    scale=scale,
-                    lo=1e-6, hi=1.0 - 1e-6)
+        sink_source_pairs = [(k, k) for k in range(K)] if restrict_diagonal \
+            else [(k, j) for k in range(K) for j in range(K)]
+        for k, j in sink_source_pairs:
+            scale  = 1.0 / (beta * Lambda[j] + 1e-12)
+            new_eta[k, j] = hmb.sample_trunc_gamma(
+                shape=1.0 + n_off[k, j],
+                scale=scale,
+                lo=1e-6, hi=1.0 - 1e-6)
 
         # Stationarity check: spectral radius < 1
         spec_rad = max(abs(np.linalg.eigvals(new_eta)))
         if spec_rad < 1.0:
             eta_mat = new_eta
         # else: keep previous eta_mat (reject entire matrix update)
+
+        # State invariant (2026-08-13, made explicit after 小o review flagged
+        # this as unverifiable from a partial code excerpt): restrict_diagonal
+        # must keep off-diagonal eta EXACTLY zero at all times, since
+        # log_beta_cond_multi() and log_likelihood_multivariate_cycle() both
+        # sum over the FULL eta matrix (they don't know about
+        # restrict_diagonal) -- any stray nonzero off-diagonal entry would
+        # silently leak cross-type excitation back into the "restricted"
+        # model's beta-conditional and held-out likelihood. This holds by
+        # construction (new_eta is freshly zeroed every iteration and only
+        # diagonal entries are ever written into when restrict_diagonal is
+        # True, and spectral radius of a nonnegative diagonal matrix in
+        # (0,1) is always < 1 so this branch always takes the `if`), but the
+        # assertion makes that construction argument checkable at runtime
+        # rather than relying on it never regressing.
+        if restrict_diagonal:
+            off_diag = eta_mat - np.diag(np.diag(eta_mat))
+            assert np.all(off_diag == 0.0), \
+                "restrict_diagonal invariant violated: nonzero off-diagonal eta"
 
         # Step 4: MH for beta (log-normal proposal)
         # Symmetric in log(beta), not in beta, so add the Hastings/Jacobian

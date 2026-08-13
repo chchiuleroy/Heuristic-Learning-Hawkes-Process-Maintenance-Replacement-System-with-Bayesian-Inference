@@ -316,7 +316,13 @@ def _sample_trunc_gamma(shape, scale, lo, hi, rng):
 def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
     """
     Run one PT replica: K temperature chains with periodic swaps.
-    Returns draws from cold chain (T=1).
+    Returns draws from cold chain (T=1), plus per-pair swap acceptance
+    rates (length K-1, pair i = rungs i,i+1) for the DRAWS phase and,
+    separately, the WARMUP phase -- the aggregate swap_rate alone can look
+    healthy while one specific pair is near zero, which is exactly the
+    failure mode a too-coarse ladder produces; and pooling warmup with
+    draws lets init/adaptation transients pollute what should be a
+    steady-state read (both issues found in 小o review, 2026-08-13).
     """
     rng = np.random.default_rng(seed)
     K = len(temps)
@@ -341,6 +347,19 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
     draws = np.zeros((n_draws, 4))  # mu0, alpha, beta, eta
     n_swaps_attempted = 0
     n_swaps_accepted = 0
+    # Per-pair counts (pair i = rungs i,i+1), separate from the aggregate
+    # rate above: a healthy AGGREGATE rate can hide one pair near zero,
+    # which is exactly the failure mode a coarse ladder produces (see
+    # 2026-08-13 diagnostic note below _run_pt_replica). Warmup and draws
+    # are tracked SEPARATELY (小o review, 2026-08-13): pooling them lets
+    # warmup transients/init bias -- different mode occupancy, adaptive
+    # step-size still moving -- pollute a ladder diagnostic that should
+    # reflect steady-state behavior. Only the draws-phase numbers are a
+    # trustworthy read on the actual sampling regime.
+    pair_attempted_warmup = np.zeros(K - 1, dtype=int)
+    pair_accepted_warmup = np.zeros(K - 1, dtype=int)
+    pair_attempted_draws = np.zeros(K - 1, dtype=int)
+    pair_accepted_draws = np.zeros(K - 1, dtype=int)
     mh_acc_total = np.zeros(K, dtype=int)
 
     t0 = time.time()
@@ -383,9 +402,14 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
             if rng.uniform() < 0.5:
                 pairs = pairs[::-1]
 
+            in_warmup = it < n_warmup
             for i in pairs:
                 j = i + 1
                 n_swaps_attempted += 1
+                if in_warmup:
+                    pair_attempted_warmup[i] += 1
+                else:
+                    pair_attempted_draws[i] += 1
 
                 ll_i = log_complete_data_ll(mu0s[i], etas[i], betas[i], zs[i], cycles)
                 ll_j = log_complete_data_ll(mu0s[j], etas[j], betas[j], zs[j], cycles)
@@ -401,6 +425,10 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
                             _sv = np.array([np.log(max(mu0s[_k], 1e-12)), etas[_k], np.log(betas[_k])])
                             wvs[_k].reset_mean(_sv)
                         n_swaps_accepted += 1
+                        if in_warmup:
+                            pair_accepted_warmup[i] += 1
+                        else:
+                            pair_accepted_draws[i] += 1
 
         # --- Store cold chain draws ---
         if it >= n_warmup:
@@ -409,9 +437,14 @@ def _run_pt_replica(seed, n_warmup, n_draws, temps, swap_interval, mh_step):
 
     elapsed = time.time() - t0
     swap_rate = n_swaps_accepted / max(n_swaps_attempted, 1)
+    # Draws-phase rate is the trustworthy one (steady-state, frozen alpha);
+    # warmup rate is reported alongside for comparison but should not be
+    # used to judge whether the ladder communicates well during sampling.
+    pair_swap_rates = pair_accepted_draws / np.maximum(pair_attempted_draws, 1)
+    pair_swap_rates_warmup = pair_accepted_warmup / np.maximum(pair_attempted_warmup, 1)
     mh_rates = mh_acc_total / n_total
 
-    return draws, swap_rate, mh_rates, elapsed
+    return draws, swap_rate, mh_rates, elapsed, pair_swap_rates, pair_swap_rates_warmup
 
 
 # ======================================================================
@@ -451,11 +484,31 @@ def ess_bulk(chains):
 
 if __name__ == '__main__':
     N_REPLICAS    = 4
-    N_WARMUP      = 3000
-    N_DRAWS       = 5000
-    TEMPS         = [1.0, 1.5, 2.25, 3.4, 5.0]
+    N_WARMUP      = 5000
+    N_DRAWS       = 15000
     SWAP_INTERVAL = 20
     MH_STEP       = 0.50
+
+    # Graded ladder (2026-08-13): a constant-ratio geometric ladder starves
+    # the cold end for this 121-event dataset -- diagnostic per-pair swap
+    # acceptance measured 0% at T=1.0<->1.45 (ratio 1.45) and collapses
+    # anywhere past ratio ~1.10 near T=1 (calibrated via isolated 2-rung
+    # tests: ratio 1.02-1.07 gave 25-45% acceptance, 1.10 gave 9%, 1.15+
+    # gave 0%) -- the posterior's likelihood surface is simply too sharp
+    # near T=1 at this sample size for a ladder tuned for the 21-event
+    # Proschan sibling script. Fix: dense ratio near T=1, widening once
+    # past the trouble zone. Validated at this exact warmup/draws budget
+    # against the prior best (8-rung constant-ratio-1.45 ladder, same
+    # warmup, draws=10000): arviz Rhat_max 1.25->1.15, ESS_bulk_min 12->17
+    # -- a real, 小o-reviewed improvement, but STILL above this project's
+    # 1.1 convergence threshold. Do not cite this as "converged"; see
+    # concept_parallel_tempering.md SS4.E for the full diagnostic trail
+    # and 小o's suggested next steps (denser cold-end rungs, or equalizing
+    # thermodynamic length via energy variance instead of a fixed ratio)
+    # if this is revisited.
+    TEMPS = [1.0]
+    for _r in [1.06] * 10 + [1.45] * 5:
+        TEMPS.append(TEMPS[-1] * _r)
 
     PNAMES = ['mu0', 'alpha', 'beta', 'eta']
 
@@ -486,15 +539,31 @@ if __name__ == '__main__':
             for r in range(N_REPLICAS)
         }
         results = [None] * N_REPLICAS
+        pair_rates_all = [None] * N_REPLICAS
+        pair_rates_warmup_all = [None] * N_REPLICAS
         for future in as_completed(futures):
             r = futures[future]
-            draws, swap_rate, mh_rates, elapsed = future.result()
+            draws, swap_rate, mh_rates, elapsed, pair_swap_rates, pair_swap_rates_warmup = future.result()
             results[r] = draws
+            pair_rates_all[r] = pair_swap_rates
+            pair_rates_warmup_all[r] = pair_swap_rates_warmup
             print(f"  Replica {r+1} done ({elapsed:.1f}s): "
                   f"swap-rate={swap_rate:.2f}  "
                   f"MH-beta(cold)={mh_rates[0]:.2f}")
 
     total_elapsed = time.time() - t_total
+
+    # Per-pair swap acceptance, averaged over replicas -- localizes WHERE
+    # along the ladder communication breaks down (an aggregate rate can
+    # look fine while one pair near the cold end is near zero). DRAWS-phase
+    # only is the trustworthy read (warmup shown for comparison, not for
+    # judging ladder health -- 小o review, 2026-08-13).
+    pair_rates_mean = np.mean(np.stack(pair_rates_all), axis=0)
+    pair_rates_warmup_mean = np.mean(np.stack(pair_rates_warmup_all), axis=0)
+    print(f"\n  Per-pair swap acceptance (avg over {N_REPLICAS} replicas, draws phase | warmup phase):")
+    for i in range(len(TEMPS) - 1):
+        print(f"    T{i}={TEMPS[i]:.2f} <-> T{i+1}={TEMPS[i+1]:.2f}: "
+              f"{pair_rates_mean[i]:.3f} | {pair_rates_warmup_mean[i]:.3f}")
 
     chains_arr = np.stack(results)  # (N_REPLICAS, N_DRAWS, 4)
     all_draws = chains_arr.reshape(-1, 4)

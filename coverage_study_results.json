@@ -1,0 +1,1613 @@
+{
+  "n_replicates": 30,
+  "base_seed": 10000,
+  "total_elapsed_s": 639.7150647640228,
+  "summary": {
+    "S1": {
+      "mu0": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "alpha": {
+        "rate": 0.8,
+        "n_covered": 24,
+        "n": 30,
+        "se": 0.07302967433402215
+      },
+      "beta": {
+        "rate": 0.5333333333333333,
+        "n_covered": 16,
+        "n": 30,
+        "se": 0.09108400680852977
+      },
+      "eta": {
+        "rate": 0.9,
+        "n_covered": 27,
+        "n": 30,
+        "se": 0.054772255750516606
+      },
+      "rho_1": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_2": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_3": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_4": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_5": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_6": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_7": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_8": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      }
+    },
+    "S2": {
+      "mu0": {
+        "rate": 0.9,
+        "n_covered": 27,
+        "n": 30,
+        "se": 0.054772255750516606
+      },
+      "alpha": {
+        "rate": 0.8333333333333334,
+        "n_covered": 25,
+        "n": 30,
+        "se": 0.06804138174397716
+      },
+      "beta": {
+        "rate": 0.7666666666666667,
+        "n_covered": 23,
+        "n": 30,
+        "se": 0.07722022379508468
+      },
+      "eta": {
+        "rate": 0.7333333333333333,
+        "n_covered": 22,
+        "n": 30,
+        "se": 0.08073734277593311
+      },
+      "rho_1": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_2": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_3": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_4": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_5": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_6": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_7": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_8": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_9": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_10": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_11": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_12": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_13": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_14": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_15": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_16": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_17": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_18": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_19": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      },
+      "rho_20": {
+        "rate": 1.0,
+        "n_covered": 30,
+        "n": 30,
+        "se": 0.0
+      }
+    }
+  },
+  "raw": {
+    "S1": [
+      {
+        "seed": 10004,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10013,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10002,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10000,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10008,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10011,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10009,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10001,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10010,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10007,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10006,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10005,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10003,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10012,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10015,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10014,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10016,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10018,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10022,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10017,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10020,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10019,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10023,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10024,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10021,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10027,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10025,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10029,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10028,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      },
+      {
+        "seed": 10026,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true
+        }
+      }
+    ],
+    "S2": [
+      {
+        "seed": 10013,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10004,
+        "covered": {
+          "mu0": false,
+          "alpha": true,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10005,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10009,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10000,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10010,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10002,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10003,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10001,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10008,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10006,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10011,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10007,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10012,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10015,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10016,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10014,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10023,
+        "covered": {
+          "mu0": false,
+          "alpha": false,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10024,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10018,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10020,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10017,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10019,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10027,
+        "covered": {
+          "mu0": false,
+          "alpha": false,
+          "beta": false,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10021,
+        "covered": {
+          "mu0": true,
+          "alpha": false,
+          "beta": false,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10022,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10026,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10025,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10028,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": false,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      },
+      {
+        "seed": 10029,
+        "covered": {
+          "mu0": true,
+          "alpha": true,
+          "beta": true,
+          "eta": true,
+          "rho_1": true,
+          "rho_2": true,
+          "rho_3": true,
+          "rho_4": true,
+          "rho_5": true,
+          "rho_6": true,
+          "rho_7": true,
+          "rho_8": true,
+          "rho_9": true,
+          "rho_10": true,
+          "rho_11": true,
+          "rho_12": true,
+          "rho_13": true,
+          "rho_14": true,
+          "rho_15": true,
+          "rho_16": true,
+          "rho_17": true,
+          "rho_18": true,
+          "rho_19": true,
+          "rho_20": true
+        }
+      }
+    ]
+  }
+}

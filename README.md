@@ -90,12 +90,23 @@ ridge and yields correct Bayesian coverage.
 The system is replaced whenever the posterior-predictive intensity crosses a
 threshold: replace at time $\tau$ such that $\lambda^{\ast}(\tau) \geq c$.
 
-The **long-run cost rate** under threshold $c$ follows the Renewal-Reward Theorem:
+The **long-run cost rate** under threshold $c$ follows the Renewal-Reward Theorem.
+`estimate_cost_rate()` implements a simplified version (2026-08-13, Roy confirmed the
+originally-drafted full model below was never built out and the unused `C_F`/`C2`
+parameters should just be dropped rather than implemented):
 
-$$C(c) = \frac{C_P \cdot \mathbf{1}[\text{preventive}] + C_F \cdot \mathbf{1}[\text{failure}] + C_1 n_1(c) + C_2 n_2(c)}{\mathbb{E}[\text{cycle length} \mid c]}$$
+$$C(c) = \frac{C_P + C_1 \cdot n(c)}{\mathbb{E}[\text{cycle length} \mid c]}$$
 
-where $C_P$, $C_F$ are preventive/failure replacement costs and $C_1$, $C_2$ are
-per-event maintenance costs.
+where $C_P$ is a fixed cost charged once per cycle (regardless of whether the cycle
+ends by the intensity crossing $c$ or by timing out at $T_{\max}$), $C_1$ is a
+per-event cost, and $n(c)$ is the number of Hawkes events observed during the
+cycle. This does **not** distinguish a preventive replacement from a failure, and
+has no separate per-event-type costs — $c^{\ast}$ should be read as "threshold
+minimising a per-event-plus-fixed-cost proxy," not a full preventive-vs-failure
+cost model. (An earlier draft of this README described a richer model with
+separate preventive/failure costs $C_P,C_F$ and two per-event-type costs
+$C_1,C_2$; that model was never implemented, and the declared-but-unused
+`C_F`/`C2` cost-dict entries have been removed rather than wired up.)
 
 ### Heuristic Learning: State → Policy → Feedback
 
@@ -254,7 +265,7 @@ real (if here, small-impact) bias rather than just adding noise.
 | $\alpha$ | 13.35 /1000hr | [3.00, 34.95] |
 | $\beta$ | 27.31 /1000hr | [5.79, 75.56] |
 | $\eta$ | 0.545 | [0.19, 0.93] |
-| Optimal $c^{\ast}$ | 38.35 /1000hr | — |
+| Optimal $c^{\ast}$ | 33.99 /1000hr | — |
 
 **Time unit resolved 2026-08-12** (see Known Limitations): the `CYCLES`
 event times (e.g. 0.65 to 1.49) are in **thousands of operating-hours**, not
@@ -269,37 +280,57 @@ The branching ratio $\eta = 0.55$ indicates that 55% of air-conditioner
 failures are self-excited — each failure transiently raises the risk of the
 next. $\beta$ moved substantially from the pre-fix value (17.6 → 27.3) once
 the missing Hastings correction was added. The optimal threshold
-$c^{\ast} = 38.35$/1000hr (same units as $\lambda^{\ast}$) is the intensity
-level at which preventive replacement becomes more economical than waiting
-for the next failure, as determined by the (simplified, see Known
-Limitations) cost-rate minimisation under the
+$c^{\ast} = 33.99$/1000hr (same units as $\lambda^{\ast}$; updated
+2026-08-13 after fixing `thompson_policy_search()` to be genuine Thompson
+Sampling rather than the LCB selector that produced the earlier 38.35 — see
+Known Limitations) is the intensity level at which preventive replacement
+becomes more economical than waiting for the next failure, as determined by
+the (simplified, see Known Limitations) cost-rate minimisation under the
 learned posterior.
 
 ### MetroPT-3 Air Compressor (LPS alarms — univariate — single component)
 
-> **⚠️ 2026-08-12 — neither sampler currently gives a trustworthy number for
-> this dataset; do not cite point estimates below.** The 2026-08-11 write-up
-> below cited the PT run (`hawkes_pt.py`) as "the trustworthy cross-check"
-> over the single chain. That PT run's swap step has since been found to use
-> a mismatched target (see "PT swap-ratio fix" in Known Limitations) — its
-> $\hat R_{\max}=1.0010$/ESS numbers were computed under a swap rule that
-> didn't actually validate what it claimed to. After fixing the swap ratio
-> **and** a second, independent bug in the same script (z-branching weights
-> were floored *before* tempering, artificially inflating negligible-parent
-> probabilities at high temperature — worse for datasets with more
-> candidate parents per event, i.e. worse here than for Proschan's 21
-> events), re-running `hawkes_pt.py` on this 121-event dataset — across four
-> parameter configurations, including an 8-rung temperature ladder and
-> doubled chain length (warmup=5000, draws=10000) — still does **not**
-> converge: arviz's standard rank-normalized split-$\hat R$ on the best
-> configuration so far is **1.25** (ESS bulk 12), well above the 1.1
-> threshold used throughout this project. This is a genuinely harder
-> sampling problem than Proschan (which converged cleanly after the same
-> fixes) — plausibly because 121 events implies a far larger discrete
-> branching-assignment (z) configuration space than Proschan's 21. Further
-> retuning (more temperature rungs, different swap interval/schedule) is
-> needed before either the single-chain or the PT number for this dataset
-> can be trusted; treat both as unresolved.
+> **⚠️ 2026-08-13 — improved but still not converged; do not cite point
+> estimates below.** The 2026-08-11 write-up below cited the PT run
+> (`hawkes_pt.py`) as "the trustworthy cross-check" over the single chain.
+> That PT run's swap step has since been found to use a mismatched target
+> (see "PT swap-ratio fix" in Known Limitations) — its $\hat R_{\max}=1.0010$
+> /ESS numbers were computed under a swap rule that didn't actually validate
+> what it claimed to. After fixing the swap ratio **and** a second,
+> independent bug in the same script (z-branching weights were floored
+> *before* tempering, artificially inflating negligible-parent probabilities
+> at high temperature — worse for datasets with more candidate parents per
+> event, i.e. worse here than for Proschan's 21 events), re-running
+> `hawkes_pt.py` on this 121-event dataset — across four parameter
+> configurations including an 8-rung temperature ladder and doubled chain
+> length (warmup=5000, draws=10000) — still did **not** converge: arviz's
+> standard rank-normalized split-$\hat R$ on the best of those four was
+> **1.25** (ESS bulk 12), well above the 1.1 threshold used throughout this
+> project.
+>
+> **2026-08-13 root-cause diagnosis and partial fix**: per-pair swap
+> acceptance instrumentation (new in `hawkes_pt.py`, previously only an
+> aggregate rate was logged) localized the failure to the *coldest* rung
+> pair — a constant-ratio (1.45) ladder gave **0% swap acceptance at
+> T=1.0↔1.45**, meaning information from the hot chains essentially never
+> reached the T=1 draws actually reported; isolated 2-rung calibration
+> found the likelihood surface near T=1 is sharp enough at this sample size
+> that only ratios below ~1.08 give non-trivial acceptance. Switching to a
+> graded ladder (dense near T=1: ratio 1.06 for 10 rungs, then 1.45 for 5
+> more, 16 rungs total — now the script default) and re-running at the same
+> warmup=5000 budget (draws increased 10000→15000) gives arviz
+> $\hat R_{\max}=$ **1.15** (ESS bulk 17) — a real, 小o-reviewed improvement
+> over 1.25/12, but **still above the 1.1 threshold**. This is progress, not
+> a fix; do not cite it as converged. Full diagnostic trail and 小o's
+> suggested next steps (denser cold-end rungs, or equalizing thermodynamic
+> length via energy variance instead of a fixed ratio) are in
+> `concept_parallel_tempering.md` §四.G in the wiki. This is a genuinely
+> harder sampling problem than Proschan (which converged cleanly after the
+> earlier fixes) — plausibly because 121 events implies a far larger
+> discrete branching-assignment (z) configuration space than Proschan's 21,
+> which in turn sharpens the T=1 likelihood surface enough to starve a
+> ladder tuned for the smaller dataset. Treat both the single-chain and PT
+> numbers for this dataset as unresolved.
 
 **Original 2026-08-11 write-up (superseded, kept for context):**
 `hawkes_metropt.py`'s single **un-cross-checked** chain gave
@@ -523,13 +554,47 @@ the single-chain posterior (see "Proschan" results above; chains saved at
 not** — see the
 callout in "MetroPT-3 Air Compressor (LPS alarms)" above for the full
 picture (arviz $\hat R_{\max}=1.25$, ESS bulk 12, on the best of four tuning
-attempts tried). This remains open; Roy's 2026-08-12 decision was to
-document it as a known limitation rather than continue open-ended retuning
-in this pass. The raw 4-chain draws from the best attempt (8-rung ladder
+attempts tried). Roy's 2026-08-12 decision was to document it as a known
+limitation rather than continue open-ended retuning in that pass. The raw
+4-chain draws from that best attempt (8-rung ladder
 `[1.0, 1.45, 2.10, 3.05, 4.42, 6.41, 9.29, 13.47]`, warmup=5000, draws=10000)
 are saved at `pt_metropt_chains_2026_08_12.npy` (shape `(4, 10000, 4)`,
 columns `mu0, alpha, beta, eta`) so future retuning work doesn't need to
 re-run the ~15-minute sampling from scratch just to re-check diagnostics.
+
+**2026-08-13 follow-up: per-pair diagnostics, graded ladder, improved but
+still not converged.** The four tuning attempts above only varied ladder
+width/length as a *constant-ratio geometric* ladder — the script had no way
+to see *where* along the ladder communication was breaking down, only an
+aggregate swap rate. Added per-pair swap-acceptance tracking (`hawkes_pt.py`,
+`_run_pt_replica` now returns draws-phase and warmup-phase rates
+separately, per 小o's review below) and re-tested the 8-rung ladder: the
+**coldest pair (T=1.0↔1.45) had 0% swap acceptance** — a dead link, meaning
+hot-chain exploration essentially never reached the T=1 draws actually
+reported. Isolated 2-rung calibration (fixing T=1.0, testing candidate next
+rungs) found acceptance stays healthy (25–45%) only for ratios up to
+~1.07; ratio 1.10 drops to 9%, 1.15+ is 0% — the complete-data likelihood
+surface near T=1 is simply too sharp at 121 events for a ladder tuned
+against Proschan's 21. Fix: a graded ladder, dense near T=1 (ratio 1.06 for
+10 rungs) then widening (ratio 1.45 for 5 more rungs, 16 total) — now the
+script's default. 小o (`codex exec --sandbox read-only`, delegation-marked,
+prompt sent via stdin since the full-file prompt exceeded the ~25K-char
+command-line-argument limit) reviewed both the instrumentation code
+(confirmed correct, no off-by-one) and the diagnostic reasoning: flagged
+that pair rates were pooling warmup with draws (fixed — now tracked
+separately, draws-phase is the trustworthy read), and pushed back on
+over-claiming "the whole ladder is healthy" (the coldest pair is still a
+clear bottleneck; a rising aggregate swap rate doesn't prove the cold chain
+round-trips faster). Re-run at the same warmup=5000 budget (draws
+10000→15000): arviz $\hat R_{\max}$ **1.25→1.15**, ESS bulk **12→17** — a
+real, reviewed improvement, but **still above the 1.1 threshold**; do not
+cite as converged. Raw draws saved at `graded_ladder_long_chains.npy`. 小o's
+suggested next steps if this is revisited: keep inserting rungs at the cold
+end rather than broadening the hot end, or replace the fixed-ratio schedule
+with one that equalizes thermodynamic length (energy variance under inverse
+temperature) instead of a hand-picked ratio; explicitly advised against
+investing in a full adaptive-ladder algorithm at the current single-dataset
+scale. Full trail: `concept_parallel_tempering.md` §四.G in the wiki.
 
 **MetroPT data setup:**  
 Download `MetroPT3(AirCompressor).csv` from the
@@ -602,7 +667,7 @@ decay rate $\beta$ provides an interpretable cross-signal excitation timescale.
 **Limitations.**  
 *Single-component*: the background rate $\mu_0$ is assumed constant within each
 cycle, ignoring long-term trend; the Proschan dataset (21 events, 3 cycles) yields
-wide posteriors; cost parameters ($C_P$, $C_F$) are treated as known constants
+wide posteriors; cost parameters ($C_P$, $C_1$) are treated as known constants
 rather than uncertain inputs; and the Thompson Sampling grid search is discrete,
 potentially missing the true continuous optimum.  
 *Multi-component*: a shared $\beta$ forces all cross-type excitation to decay at
@@ -612,31 +677,93 @@ visibly deteriorating across cycles; and no multivariate replacement policy (i.e
 optimal $c^{\ast}_k$ per sensor type) is derived — the policy optimisation remains
 univariate.
 
-*Methodology (surfaced by code review, 2026-08-11, not yet redesigned)*:
-- `thompson_policy_search()` is a heuristic lower-confidence-bound arm selector
-  (try every arm once, then pick `argmin(mean − 1·SE + noise)`), not textbook
-  Thompson Sampling / probability matching; posterior draws are used to *evaluate*
-  the chosen arm's cost, not to *select* it via a sampled reward model.
-- `estimate_cost_rate()` only charges `C_P` (preventive) and `C1` (per-event); the
-  declared `C_F` (failure cost) and `C2` are unused, and a simulated cycle that
-  times out without ever crossing the threshold is costed identically to one that
-  triggers a preventive replacement. The Renewal–Reward formula quoted above is
-  therefore not what is actually being minimised — c\* should be read as "threshold
-  minimising a per-event-plus-fixed-cost proxy", not the full cost model.
+*Methodology (surfaced by code review, 2026-08-11)*:
+- **Resolved 2026-08-13**: `thompson_policy_search()` used to be a heuristic
+  lower-confidence-bound arm selector (try every arm once, then pick
+  `argmin(mean − 1·SE + noise)`), not textbook Thompson Sampling / probability
+  matching — posterior draws were used to *evaluate* the chosen arm's cost, not
+  to *select* it via a sampled reward model. Roy decided to actually implement
+  genuine Thompson Sampling rather than just rename the function: each arm now
+  carries an empirical-Bayes Gaussian belief $N(\text{mean},\text{se}^2)$ (se =
+  sample SD/$\sqrt n$, same quantity the old LCB code already tracked), and each
+  round draws ONE Thompson sample per arm from its own belief and picks the arm
+  with the lowest sampled value (cost minimisation, so argmin not argmax) — the
+  standard "posterior sampling for arm selection" definition. The initial
+  "try every arm once" warm-up is kept (a standard practical bootstrap for an
+  empirical-Bayes belief, not a deviation from Thompson Sampling itself).
+  Re-running the full pipeline (real MCMC posterior, `n_sim=300, n_rounds=350,
+  35-arm grid`) with this fix gives **$c^\ast=33.99$/1000hr**, down from the
+  old algorithm's 38.35 — a real, expected change (confirmed not a data/fit
+  artifact: posterior means mu0=2.536/alpha=13.085/beta=25.707 closely match
+  the previously recorded 2.56/13.35/27.31). Cite 33.99, not 38.35, going
+  forward; see [[project_hawkes_maintenance]] for the full verification.
+- `estimate_cost_rate()` only charges `C_P` (preventive) and `C1` (per-event); a
+  simulated cycle that times out without ever crossing the threshold is costed
+  identically to one that triggers a preventive replacement — there is no
+  preventive-vs-failure distinction. **Resolved 2026-08-13**: this used to be
+  described as "the declared `C_F`/`C2` are unused" as if it were an oversight;
+  Roy confirmed it's a deliberate simplification, so the unused cost-dict entries
+  have been removed (see the cost-rate formula above) rather than wired up. c\*
+  should still be read as "threshold minimising a per-event-plus-fixed-cost
+  proxy", not a full preventive-vs-failure cost model.
 - `thompson_policy_search()` draws `(mu0, alpha, beta)` from the posterior but not
   `rho`; the repair-quality parameter does not currently feed into the policy
   simulation despite being part of the fitted model.
-- The simulation-verification "coverage" numbers (S1: 12/12, S2: 24/24) are from a
-  **single** synthetic dataset per scenario — they show the sampler recovers the
-  true parameters within its 95% credible interval on one draw, not an estimated
-  frequentist coverage probability (which needs many independent replicate
-  datasets per scenario).
-- The multivariate branching-ratio "significance" calls (e.g. DV←LPS, DV←Towers)
-  are based on a 95% CI excluding 0, but every $\eta_{kj}$ has support on $(0,1)$
-  by prior construction — a positive-support parameter's CI essentially always
-  excludes 0 at typical sample sizes, so this is a weaker signal than a symmetric
-  CI-excludes-zero test would normally imply. Formal significance would need a
-  spike-and-slab prior, model comparison, or a pre-registered effect-size threshold.
+- **Resolved 2026-08-13 — and the real answer is worse than "unmeasured":**
+  the simulation-verification "coverage" numbers (S1: 12/12, S2: 24/24) were
+  from a **single** synthetic dataset per scenario — they showed the sampler
+  recovered the true parameters within its 95% credible interval on one
+  draw, not an estimated frequentist coverage probability. Roy decided to
+  actually run the real thing: `coverage_study.py` fits N=30 independent
+  synthetic replicate datasets per scenario (each its own full DA-Gibbs fit)
+  and reports the empirical coverage rate with a Wilson score interval
+  (2026-08-13, switched from a naive Wald SE after 小o review — Wald
+  degenerates to 0 at 100%/0% observed rates, which reads as "no
+  uncertainty" and is exactly wrong). **Result: `beta` is badly
+  miscalibrated** — S1 coverage 53.3% (Wilson [36.1%, 69.8%], nowhere near
+  95%), S2 76.7% ([59.1%, 88.2%]); `alpha` and `eta` are also below nominal
+  (S1 alpha 80.0%, S2 alpha 83.3%/eta 73.3%, all with Wilson intervals
+  excluding 95%). `mu0` and `rho_r` look fine (rho's raw 100% has a Wilson
+  lower bound of 88.6%, which is *not* distinguishable from 95% at N=30 —
+  don't over-read that as over-coverage). The old single-dataset "PASS"
+  gave false reassurance; **the 95% credible intervals this sampler reports
+  for `beta`/`alpha`/`eta` are overconfident and should not be taken at
+  face value** pending further investigation. 小o review caveats not yet
+  addressed: each replicate fits a single MCMC chain with no per-replicate
+  Rhat/ESS check (an under-covering parameter could in principle reflect
+  MCMC error rather than genuine miscalibration — this study can't
+  currently tell the two apart), and the same seed drives both data
+  generation and MCMC fitting per replicate (doesn't invalidate each
+  scenario's own coverage estimate, but means S1 and S2 replicates aren't
+  mutually independent). See [[project_hawkes_maintenance]] for the full
+  results table and discussion of likely causes.
+- **Resolved 2026-08-13 — model comparison confirms cross-excitation, on
+  firmer ground than the old CI-vs-zero heuristic:** the multivariate
+  branching-ratio "significance" calls (e.g. DV←LPS, DV←Towers) used to
+  rest on a 95% CI excluding 0, but every $\eta_{kj}$ has support on
+  $(0,1)$ by prior construction, so that's a weak signal — a positive-
+  support parameter's CI essentially always excludes 0. `model_comparison.py`
+  runs genuine leave-one-cycle-out cross-validation (brute-force refit
+  leaving out each of the 4 cycles in turn, not PSIS-LOO — a first attempt
+  at PSIS-LOO gave Pareto-$k$ up to 3.0, i.e. unreliable at only 4
+  "observations"; direct refit-and-score has no such approximation-stability
+  requirement) comparing the full cross-excitation model against a
+  restricted model with $\eta_{kj}=0$ for $k\neq j$ (independent
+  self-excitation per type, same shared $\beta$). **The full model wins on
+  held-out log predictive density in all 4/4 cycles** (per-cycle margin
+  +39.8 to +158.6, total +391.7) — real evidence the data prefers
+  cross-excitation over none, not an artifact of the prior's support. 小o
+  review caveats: this shows better *predictive* performance for this task,
+  not on its own a proof of physical cross-type causal triggering (unmodeled
+  cycle heterogeneity or background-rate misspecification could in
+  principle also be absorbed by the cross-excitation terms); each fold's
+  MCMC used a single chain (no per-fold convergence check); and this
+  evaluates "predict a whole new cycle", which is only a valid comparison
+  because Hawkes history is assumed to reset at each cycle boundary — a
+  different question (predicting further events within an *ongoing* cycle)
+  would need a different evaluation (e.g. leave-future-out/rolling-origin
+  scoring), not what's reported here. See [[project_hawkes_maintenance]]
+  for the full per-cycle results.
 - $\mu_0$ (and $\mu_k$ in the multivariate model) is described in places as an "age
   trend"; in the current implementation it is a constant background rate within
   each cycle — there is no age covariate or continuous time-trend term.
