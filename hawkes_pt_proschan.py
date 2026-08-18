@@ -87,7 +87,25 @@ class _WelfordVec:
         return self.M2 / max(self.n - 1, 1) + 1e-12
 
     def reset_mean(self, x, trust_n=50):
-        """Update mean to x; compress history to trust_n pseudo-samples."""
+        """Update mean to x; compress history to trust_n pseudo-samples.
+
+        2026-08-18 fix (was a known low-priority gap, see
+        [[concept_self_regulating_annealing]]): M2 previously wasn't
+        adjusted when mean jumped (e.g. after a replica swap), leaving
+        Welford's invariant "M2 = sum of squared deviations from
+        self.mean" silently violated for the n historical samples --
+        var() would then be computed as if M2 had been accumulated
+        around the NEW mean when it was actually accumulated around the
+        OLD one. Fixed with the exact parallel-variance identity
+        sum((x_i-c)^2) = sum((x_i-mean)^2) + n*(mean-c)^2, valid for any
+        constant c (Chan et al. 1979) -- recenters M2 onto the new mean
+        first, using the OLD n and OLD mean, before compressing history.
+        Only affects warmup step-size adaptation efficiency, not
+        draws-phase correctness (the frozen draws-phase alpha doesn't
+        call this).
+        """
+        if self.n > 0:
+            self.M2 = self.M2 + self.n * (self.mean - x) ** 2
         self.mean = x.copy()
         if self.n > trust_n:
             self.M2 = self.M2 * (trust_n - 1) / (self.n - 1)

@@ -201,7 +201,7 @@ def _ess_bulk_1d(draws_1d):
 
 
 def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True,
-                  return_diagnostics=False):
+                  return_diagnostics=False, beta_init=5.0):
     """
     Full Bayesian Gibbs sampler for the Trend-Hawkes maintenance model.
     (eta, beta) reparameterization: eta = alpha/beta (branching ratio) is the
@@ -215,10 +215,16 @@ def gibbs_hawkes(cycles, n_iter=6000, burnin=1500, mh_step=0.55, verbose=True,
       3. eta  ~ TruncGamma(1+n_off, 1/(beta*Lambda)) on (0,1)  [alpha = eta*beta derived]
       4. beta ~ MH log-normal proposal
       5. rho_r~ TruncGamma(1+S_r, 1/D_r) on [0,1]  (exact conditional)
+
+    beta_init (2026-08-18, added for the dispersed-initial-value confirmatory
+    experiment on the beta-saturation pathology -- see
+    [[project_hawkes_maintenance]]): starting value for beta, default 5.0
+    unchanged from the original hardcoded value so every existing caller's
+    `gibbs_hawkes(...)` behaves identically.
     """
     total_T = sum(c['T'] for c in cycles)
     mu0  = sum(len(c['events']) for c in cycles) / total_T * 0.5
-    beta = 5.0
+    beta = beta_init
     eta  = 0.25
     alpha = eta * beta
 

@@ -20,18 +20,35 @@ Wilson stays a proper, non-degenerate interval at the boundaries).
 Each (scenario, replicate) fit is independent -> embarrassingly parallel
 across a ProcessPoolExecutor, matching this project's PT scripts' pattern.
 
-Caveats (小o review, 2026-08-13, not yet addressed -- documented, not
-silently glossed over): (1) each replicate's DA-Gibbs fit runs as a SINGLE
-chain with no per-replicate multi-chain Rhat/ESS check, so an under-covering
-parameter could in principle reflect within-replicate MCMC error rather
-than genuine model miscalibration -- this script can't currently distinguish
-the two; (2) the same replicate index reuses one seed to drive BOTH the
-synthetic data generation AND the subsequent MCMC fit, and S1/S2 share the
-same base_seed+r pairing -- neither breaks the per-scenario coverage
-estimate's validity, but it means the two scenarios' replicate results are
-not mutually independent draws (don't combine or compare them with an
-independent-samples test), and a cleaner design would derive separate
-data-generation and MCMC seeds per replicate.
+2026-08-18 (Roy decision, addressing both caveats below): each replicate now
+calls gibbs_hawkes(..., return_diagnostics=True) and records the single-chain
+split-Rhat/ESS per parameter (see hawkes_maintenance_bayes.py's _split_rhat/
+_ess_bulk_1d, added 2026-08-13 for the same purpose) alongside its coverage
+booleans, and within one replicate the data-generation seed is now derived
+separately from the MCMC seed (see _derive_seeds below) instead of one seed
+driving both.
+
+Remaining caveats (2026-08-18 小o review):
+(1) Split-Rhat/ESS from a single chain is strictly weaker than a true
+multi-chain check (it can only catch gross within-chain mixing failures,
+e.g. getting stuck in one region for the first half of the chain vs. the
+second -- not two independent chains converging to different modes). A
+clean split-Rhat means "no obvious single-chain red flag", not "this
+replicate's posterior is trustworthy" -- don't read a low under-coverage
+rate alongside clean Rhats as proof the model itself is miscalibrated; a
+per-replicate multi-chain Rhat would be the strictly stronger check, at
+N_replicates x N_chains times the compute cost.
+(2) _derive_seeds() only separates data-gen from MCMC WITHIN one replicate.
+S1 and S2 still reuse the same base_seed+r pairing as each other (see
+run_coverage_study's task-building loop) -- that's an existing, separate
+independence gap this fix does not address (S1 and S2 replicate results
+still shouldn't be combined or compared with an independent-samples test).
+(3) np.random.SeedSequence(...).spawn(...) is numpy's documented
+"very-high-probability independent, not overlapping" mechanism, not a
+mathematical independence guarantee -- and the two spawned child sequences
+are each collapsed down to a single legacy np.random.seed() integer here,
+so a fully rigorous version would pass explicit np.random.Generator objects
+into simulate_hawkes_with_repair()/gibbs_hawkes() instead.
 """
 
 import os
@@ -62,16 +79,30 @@ def _wilson_interval(n_covered, n, conf=0.95):
     return (max(0.0, center - half), min(1.0, center + half))
 
 
+def _derive_seeds(base_seed):
+    """Split one integer seed into two independent, reproducible child seeds
+    -- one for synthetic data generation, one for the MCMC fit. Uses
+    np.random.SeedSequence.spawn(), the standard numpy mechanism for
+    deriving multiple independent streams from a single seed (avoids the
+    2026-08-13 caveat of one seed driving both, which made a replicate's
+    data-gen and MCMC-mixing randomness confounded)."""
+    data_seed, mcmc_seed = np.random.SeedSequence(base_seed).spawn(2)
+    return int(data_seed.generate_state(1)[0]), int(mcmc_seed.generate_state(1)[0])
+
+
 def _fit_one_replicate(sc_tag, TRUE, n_cycles, T_max, repair_times, n_iter, burnin, seed):
     """Simulate one dataset and fit it. Returns per-parameter covered booleans
-    (mu0, alpha, beta, eta, rho_1, rho_2, ...) -- quiet version of
-    hmb._coverage_check(), no printing (this runs inside worker processes).
+    (mu0, alpha, beta, eta, rho_1, rho_2, ...) plus per-parameter single-chain
+    diagnostics (split-Rhat, ESS -- see hmb._split_rhat/_ess_bulk_1d) -- quiet
+    version of hmb._coverage_check(), no printing (this runs inside worker
+    processes).
 
     repair_times is a precomputed list (not the scenario's repair_fn lambda
     itself -- lambdas aren't picklable across ProcessPoolExecutor workers on
     Windows' spawn method, so the caller evaluates repair_fn(T_max) once and
     passes the plain result)."""
-    np.random.seed(seed)
+    data_seed, mcmc_seed = _derive_seeds(seed)
+    np.random.seed(data_seed)
     sim_cycles = []
     for k in range(n_cycles):
         rep_times = repair_times
@@ -80,8 +111,10 @@ def _fit_one_replicate(sc_tag, TRUE, n_cycles, T_max, repair_times, n_iter, burn
             repair_times=rep_times, T_max=T_max)
         sim_cycles.append({'id': k + 1, 'events': ev, 'repairs': rep, 'T': T})
 
-    samples = hmb.gibbs_hawkes(sim_cycles, n_iter=n_iter, burnin=burnin,
-                                mh_step=0.55, verbose=False)
+    np.random.seed(mcmc_seed)
+    samples, diag = hmb.gibbs_hawkes(sim_cycles, n_iter=n_iter, burnin=burnin,
+                                      mh_step=0.55, verbose=False,
+                                      return_diagnostics=True)
 
     covered = {}
     for key in ('mu0', 'alpha', 'beta', 'eta'):
@@ -95,7 +128,7 @@ def _fit_one_replicate(sc_tag, TRUE, n_cycles, T_max, repair_times, n_iter, burn
         lo, hi = np.percentile(v, 2.5), np.percentile(v, 97.5)
         covered[f'rho_{r+1}'] = bool(lo <= TRUE['rho'] <= hi)
 
-    return sc_tag, seed, covered
+    return sc_tag, seed, covered, diag
 
 
 def run_coverage_study(n_replicates=30, base_seed=10000, n_workers=None,
@@ -123,8 +156,8 @@ def run_coverage_study(n_replicates=30, base_seed=10000, n_workers=None,
     with ProcessPoolExecutor(max_workers=n_workers) as ex:
         futures = {ex.submit(_fit_one_replicate, *t): t for t in tasks}
         for fut in as_completed(futures):
-            sc_tag, seed, covered = fut.result()
-            results[sc_tag].append({'seed': seed, 'covered': covered})
+            sc_tag, seed, covered, diag = fut.result()
+            results[sc_tag].append({'seed': seed, 'covered': covered, 'diag': diag})
             n_done += 1
             elapsed = time.time() - t0
             print(f"  [{n_done}/{len(tasks)}] {sc_tag} seed={seed} done "
@@ -154,6 +187,36 @@ def run_coverage_study(n_replicates=30, base_seed=10000, n_workers=None,
             flag = '' if wlo <= 0.95 <= whi else '  <-- 95% target outside Wilson CI'
             print(f"  {p:10s}  {rate*100:8.1f}%  [{wlo*100:5.1f}%, {whi*100:5.1f}%]"
                   f"  {'95%':>8s}{flag}")
+
+        # Per-replicate single-chain diagnostics (2026-08-18): each
+        # replicate's own split-Rhat/ESS, so a low coverage rate for a
+        # parameter isn't read as pure model/sampler miscalibration if a
+        # chunk of its replicates also show poor within-chain mixing. Still
+        # a single-chain check (see module docstring caveat), not a
+        # substitute for a true multi-chain Rhat.
+        RHAT_THRESH = 1.1
+        diag_params = [k for k in reps[0]['diag'].keys() if k.startswith('split_rhat_')]
+        print(f"\n  Diagnostics ({tag}, single-chain split-Rhat/ESS per replicate):")
+        summary[tag]['_diagnostics'] = {}
+        for dp in diag_params:
+            pname = dp.replace('split_rhat_', '')
+            rhats = np.array([rep['diag'][dp] for rep in reps])
+            esses = np.array([rep['diag'][f'ess_{pname}'] for rep in reps])
+            # 2026-08-18 小o review: `rhats > RHAT_THRESH` is False for NaN
+            # (numpy/IEEE comparison semantics), so a replicate whose
+            # split-Rhat computation itself failed (e.g. a degenerate chain)
+            # would silently count as "fine" without this -- flag NaN as bad
+            # too, and report rhat_max with nan-awareness so it doesn't just
+            # silently drop the NaN from the printed max either.
+            n_bad = int(((rhats > RHAT_THRESH) | np.isnan(rhats)).sum())
+            summary[tag]['_diagnostics'][pname] = {
+                'n_rhat_above_1.1': n_bad, 'n': len(reps),
+                'rhat_median': float(np.nanmedian(rhats)), 'rhat_max': float(np.nanmax(rhats)),
+                'ess_median': float(np.nanmedian(esses)), 'ess_min': float(np.nanmin(esses)),
+            }
+            print(f"    {pname:10s}  split-Rhat median={np.nanmedian(rhats):.3f} max={np.nanmax(rhats):.3f}"
+                  f"  ({n_bad}/{len(reps)} replicates > {RHAT_THRESH} or NaN)"
+                  f"  ESS median={np.nanmedian(esses):.0f} min={np.nanmin(esses):.0f}")
 
     with open(os.path.join(_HERE, out_json), 'w') as f:
         json.dump({'n_replicates': n_replicates, 'base_seed': base_seed,
